@@ -5,6 +5,9 @@
   `bin/jobs-ingress`.
 - [ ] CLI `jobs-ingress --config <path> [--once] [--full]` exits 0/1/2 with the
   pinned semantics; no-argument usage exits 2.
+- [ ] Human-readable TTY logs verified: interactive `stderr` renders inline
+  human lines (`NO_COLOR`/dumb `TERM` plain without control sequences) while
+  non-TTY/redirected `stderr` preserves exact JSON records and exit codes.
 - [ ] Event contract verified: fields, types, `source` provider ID,
   `posting.id` source-qualified, no `req_id`, canonical URL, `closes_at`
   normalization, `description_text` text, `is_repost`, compact single-line JSON
