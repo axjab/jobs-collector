@@ -70,12 +70,14 @@ func formatLogLine(line []byte, profile colorprofile.Profile) (string, bool) {
 
 	styled := profile >= colorprofile.ANSI
 	faint := lipgloss.NewStyle().Faint(true)
-	var b strings.Builder
-	if styled {
-		b.WriteString(faint.Render(timestamp))
-	} else {
-		b.WriteString(timestamp)
+	renderFaint := func(s string) string {
+		if !styled {
+			return s
+		}
+		return faint.Render(s)
 	}
+	var b strings.Builder
+	b.WriteString(renderFaint(timestamp))
 	b.WriteString("  ")
 	if styled {
 		b.WriteString(levelStyle(level).Render(levelDisplay))
@@ -85,12 +87,7 @@ func formatLogLine(line []byte, profile colorprofile.Profile) (string, bool) {
 	b.WriteString("  ")
 	b.WriteString(messageDisplay)
 	for _, k := range keys {
-		context := " · " + sanitizeControls(k) + "=" + formatValue(record[k])
-		if styled {
-			b.WriteString(faint.Render(context))
-		} else {
-			b.WriteString(context)
-		}
+		b.WriteString(renderFaint(" · " + sanitizeControls(k) + "=" + formatValue(record[k])))
 	}
 
 	var out bytes.Buffer

@@ -34,7 +34,6 @@ type Output struct {
 
 	program  *tea.Program
 	resultCh chan error
-	finished bool
 }
 
 // NewOutput wraps w with human-readable presentation when w is an interactive
@@ -82,11 +81,7 @@ func newInteractiveOutput(w io.Writer, profile colorprofile.Profile, opts ...tea
 	select {
 	case <-ready:
 	case err := <-o.resultCh:
-		o.finished = true
-		o.program = nil
-		o.mode = modePlain
-		o.profile = colorprofile.ASCII
-		o.writeFallbackWarningLocked(err)
+		o.fallbackToPlainLocked(err, true)
 	}
 	return o
 }
@@ -117,9 +112,7 @@ func (o *Output) Write(p []byte) (int, error) {
 	if o.closed {
 		return 0, io.ErrClosedPipe
 	}
-	if o.mode == modeInline {
-		o.checkProgramLocked()
-	}
+	o.checkProgramLocked()
 	o.partial = append(o.partial, p...)
 	for {
 		idx := bytes.IndexByte(o.partial, '\n')
@@ -145,34 +138,24 @@ func (o *Output) Close() {
 	if o.closed {
 		return
 	}
-	if o.mode == modeInline {
-		o.checkProgramLocked()
-	}
+	o.checkProgramLocked()
 	if len(o.partial) > 0 {
 		line := o.partial
 		o.partial = nil
 		o.processLineLocked(line)
 	}
-	if o.mode == modeInline && o.program != nil && !o.finished {
+	if o.mode == modeInline && o.program != nil {
 		p := o.program
 		p.Quit()
 		p.Wait()
 		err := <-o.resultCh
-		o.finished = true
-		o.program = nil
-		if err != nil {
-			o.mode = modePlain
-			o.profile = colorprofile.ASCII
-			o.writeFallbackWarningLocked(err)
-		}
+		o.fallbackToPlainLocked(err, err != nil)
 	}
 	o.closed = true
 }
 
 func (o *Output) processLineLocked(line []byte) {
-	if o.mode == modeInline {
-		o.checkProgramLocked()
-	}
+	o.checkProgramLocked()
 	text, ok := formatLogLine(line, o.profile)
 	if !ok {
 		text = sanitizeControls(string(line))
@@ -186,17 +169,22 @@ func (o *Output) processLineLocked(line []byte) {
 }
 
 func (o *Output) checkProgramLocked() {
-	if o.mode != modeInline || o.finished {
+	if o.mode != modeInline || o.program == nil {
 		return
 	}
 	select {
 	case err := <-o.resultCh:
-		o.finished = true
-		o.program = nil
-		o.mode = modePlain
-		o.profile = colorprofile.ASCII
-		o.writeFallbackWarningLocked(err)
+		o.fallbackToPlainLocked(err, true)
 	default:
+	}
+}
+
+func (o *Output) fallbackToPlainLocked(err error, warn bool) {
+	o.program = nil
+	o.mode = modePlain
+	o.profile = colorprofile.ASCII
+	if warn {
+		o.writeFallbackWarningLocked(err)
 	}
 }
 
