@@ -152,7 +152,9 @@ Defaults for omitted optional delivery fields: `delivery_mode:"spool"`,
 `hook_cmd` is optional; if non-empty its argv[0] must be non-empty and a local
 spool hook failure retries under the delivery deadline. `alert_cmd` remains
 optional. `delivery_mode` must be `spool` or `nats`. In `nats` mode `nats_url`
-is required and `nats_stream`/`nats_subject_prefix` must be valid. Numeric limits
+is required and must be one or more `nats://`/`tls://` URLs with a host;
+`hook_cmd` must be empty (one sink per run), and
+`nats_stream`/`nats_subject_prefix` must be valid. Numeric limits
 must be positive when configured. Strict unknown-field and trailing-data
 rejection remains. `backfill_emit` is one daemon-wide boolean applied
 independently per source. `health_addr` is optional; empty disables `/health`.
@@ -280,16 +282,20 @@ hook is not invoked in this mode. Only one sink is active.
 
 Logs use explicit hook terminology: `hook_ok` / `hook_failed`; failures include
 error detail (captured stderr capped at 512 bytes) and retry under the delivery
-deadline.
+deadline. Spool-only runs with empty `hook_cmd` log `event_spooled`.
+Pending records whose stored sink does not match the configured delivery mode
+are not delivered; they are marked `failed` with a `delivery_sink_mismatch`
+warning.
 
 ### NATS JetStream
 
-- Official `github.com/nats-io/nats.go` client; lazy connection at first publish.
-  Initial NATS unavailability is non-fatal; ingestion queues until outbox caps,
-  with degraded health and retry/backoff.
-- Configured stream is ensured on connect: if missing, create with file storage,
-  replica 1, subjects `<nats_subject_prefix>.>`; if existing, require that exact
-  subject filter and refuse to mutate an incompatible stream.
+- Official `github.com/nats-io/nats.go` client; connection is attempted at
+  startup and lazily at publish. Initial NATS unavailability is non-fatal:
+  `nats_unavailable` is logged with error detail, health is degraded, and
+  ingestion queues until outbox caps with retry/backoff.
+- Configured stream is ensured on first publish: if missing, create with file
+  storage, replica 1, subjects `<nats_subject_prefix>.>`; if existing, require
+  that exact subject filter and refuse to mutate an incompatible stream.
 - Publish subject `<nats_subject_prefix>.<source>`, payload exact event JSON,
   header `Content-Type: application/json`, `Nats-Msg-Id: <event_id>`, and wait
   for JetStream publisher acknowledgement with `nats_publish_timeout_seconds`.
@@ -314,10 +320,13 @@ deadline.
   `delivery_expired` at error level with `event_id`, `posting_id`, `source`,
   `sink`, `attempts`, `expires_at`, and error.
 - Success removes pending, sets `delivery_status:"delivered"`, saves, and logs
-  `hook_ok` or `nats_published`. Failure logs `hook_failed` or
-  `nats_publish_failed` at warn with attempts, next try time, and error.
+  `hook_ok`, `event_spooled` (empty `hook_cmd`), or `nats_published`. Failure logs
+  `hook_failed` or `nats_publish_failed` at warn with attempts, next try time,
+  and error.
 - Pending delivery survives provider removal; v2 migrated pending records use
-  sink `hook`. A crash after publish but before state save can republish the same
+  sink `hook`. A pending record whose sink does not match the configured mode is
+  not delivered: it is removed, marked `failed`, and logged as
+  `delivery_sink_mismatch`. A crash after publish but before state save can republish the same
   `event_id`; consumers must be idempotent. Delivery is at-least-once within the
   deadline; expired events are deliberate accepted loss after the deadline.
 - If pending event file cannot be reconstructed, log `event_file_missing` at
@@ -349,13 +358,15 @@ timeout 30s; alert failures log `alert_failed` with `kind`, `source`, and
 Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `info|warn|error`, `event`, `message`, plus scalar context. Info events:
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
-`hook_ok`, `nats_published`, `outbox_resumed`, `run_done`. Warning/error events:
+`hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
+`outbox_resumed`, `run_done`. Warning/error events:
 `anomaly`, `invalid_item`, `detail_failed`, `hook_failed`,
-`nats_publish_failed`, `delivery_expired`, `outbox_full`, `event_file_missing`,
-`alert_failed`, `audit_cleanup_failed`, `health_server_failed`,
-`health_shutdown_failed`. Delivery/detail/alert/file failure logs include `error`
-text; hook stderr is capped and NATS errors redact credentials. Never log
-description text, credentials, or full page bodies.
+`nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
+`delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
+`audit_cleanup_failed`, `health_server_failed`, `health_shutdown_failed`.
+Delivery/detail/alert/file failure logs include `error` text; hook stderr is
+capped and NATS errors redact credentials. Never log description text,
+credentials, or full page bodies.
 
 ## Health endpoint
 
@@ -502,11 +513,12 @@ body caps protect memory. Detail requests serialized with
 ## Deployment
 
 Checked-in `config.example.json` targets `state_dir: "/var/lib/jobs-ingress"`,
-`inbox_dir: "/var/lib/jobs-ingress/inbox"`, `delivery_mode: "spool"`,
-`hook_cmd: []`, `health_addr: "127.0.0.1:8080"`, and one `rbc` source. Future
-systemd deploy artifact name is `jobs-ingress.service`. NATS users configure
-`delivery_mode:"nats"` and `nats_*`; a single-node JetStream with persistent file
-storage is assumed for the first deployment.
+`inbox_dir: "/var/lib/jobs-ingress/inbox"`, `delivery_mode: "nats"`,
+`nats_url: "nats://127.0.0.1:4222"`, `hook_cmd: []`,
+`health_addr: "127.0.0.1:8080"`, and one `rbc` source. The default delivery mode
+is still `spool`; NATS users configure `delivery_mode:"nats"` and `nats_*`.
+Future systemd deploy artifact name is `jobs-ingress.service`. A single-node
+JetStream with persistent file storage is assumed for the first deployment.
 
 ## Verification
 

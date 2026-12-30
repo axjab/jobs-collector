@@ -27,11 +27,24 @@ type fakePublish struct {
 }
 
 type fakePublisher struct {
-	mu        sync.Mutex
-	calls     []fakePublish
-	err       error
-	connected bool
-	closed    bool
+	mu           sync.Mutex
+	calls        []fakePublish
+	err          error
+	connectCalls int
+	connected    bool
+	closed       bool
+}
+
+func (f *fakePublisher) Connect(_ context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.connectCalls++
+	if f.err != nil {
+		f.connected = false
+		return f.err
+	}
+	f.connected = true
+	return nil
 }
 
 func (f *fakePublisher) Publish(_ context.Context, subject, msgID string, payload []byte) error {
@@ -73,6 +86,7 @@ func natsTestConfig(t *testing.T) config.Config {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.DeliveryMode = "nats"
 	cfg.NatsURL = "nats://127.0.0.1:4222"
+	cfg.HookCmd = nil
 	cfg.Sources = fakeSources("alpha")
 	return cfg
 }
@@ -294,6 +308,77 @@ func TestNATSAuditRetentionCleanup(t *testing.T) {
 	}
 }
 
+func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
+	clock := newFakeClock()
+	cfg := natsTestConfig(t)
+	cfg.BackfillEmit = false
+	pub := &fakePublisher{err: errors.New("nats down")}
+	providers := map[string]source.Provider{"alpha": &fakeProvider{}}
+	seedState(t, cfg, nil)
+
+	logs := runProvidersCycleWithSink(t, cfg, providers, pub, clock)
+	if !strings.Contains(logs, `"event":"nats_unavailable"`) || !strings.Contains(logs, "nats down") {
+		t.Fatalf("missing nats_unavailable startup log: %s", logs)
+	}
+	pub.mu.Lock()
+	calls := pub.connectCalls
+	pub.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("Connect calls = %d, want 1", calls)
+	}
+}
+
+func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
+	clock := newFakeClock()
+	cfg := natsTestConfig(t)
+	hookLog := filepath.Join(t.TempDir(), "hook.log")
+	hookScript := writeScript(t, t.TempDir(), "hook.sh",
+		"printf '%s\\n' \"$1\" >> "+hookLog+"\n")
+	cfg.HookCmd = []string{hookScript}
+	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
+	nowStr := formatTime(clock.Now())
+	seedState(t, cfg, func(st *state.State) {
+		st.Seen["alpha:7"] = state.SeenEntry{
+			FirstSeenAt:    nowStr,
+			DetectedAt:     nowStr,
+			Discovery:      "widgets",
+			EventID:        eventID,
+			DetailComplete: true,
+			DeliveryStatus: state.StatusPending,
+			LastSeenAt:     nowStr,
+		}
+		st.PendingDelivery[eventID] = state.PendingDelivery{
+			PostingID: "alpha:7",
+			Path:      filepath.Join(cfg.InboxDir, eventID+".json"),
+			SHA256:    "deadbeef",
+			Sink:      state.SinkHook,
+			Attempts:  19,
+			NextTryAt: formatTime(clock.Now().Add(time.Hour)),
+			ExpiresAt: formatTime(clock.Now().Add(24 * time.Hour)),
+			Event:     `{"event_id":"legacy"}`,
+		}
+	})
+	if err := os.MkdirAll(cfg.InboxDir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.InboxDir, eventID+".json"), []byte(`{"event_id":"legacy"}`), 0640); err != nil {
+		t.Fatal(err)
+	}
+
+	pub := &fakePublisher{}
+	logs := runProvidersCycleWithSink(t, cfg, map[string]source.Provider{}, pub, clock)
+	if _, err := os.Stat(hookLog); !os.IsNotExist(err) {
+		t.Fatalf("hook was invoked for mismatched pending delivery: err=%v", err)
+	}
+	if !strings.Contains(logs, `"event":"delivery_sink_mismatch"`) {
+		t.Fatalf("missing delivery_sink_mismatch log: %s", logs)
+	}
+	st := readStateFile(t, cfg)
+	if len(st.PendingDelivery) != 0 || st.Seen["alpha:7"].DeliveryStatus != state.StatusFailed {
+		t.Fatalf("state after mismatch = seen:%+v pending:%+v", st.Seen["alpha:7"], st.PendingDelivery)
+	}
+}
+
 func TestHookOptionalSpoolDelivers(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
@@ -304,10 +389,13 @@ func TestHookOptionalSpoolDelivers(t *testing.T) {
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
 	}}}
 	seedState(t, cfg, nil)
-	runProvidersCycle(t, cfg, providers, true, false, clock)
+	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
 	st := readStateFile(t, cfg)
 	if st.Seen["alpha:7"].DeliveryStatus != state.StatusDelivered || len(st.PendingDelivery) != 0 {
 		t.Fatalf("optional hook state = seen:%+v pending:%+v", st.Seen["alpha:7"], st.PendingDelivery)
+	}
+	if !strings.Contains(logs, `"event":"event_spooled"`) || strings.Contains(logs, `"event":"hook_ok"`) {
+		t.Fatalf("optional hook log = %s", logs)
 	}
 }
 

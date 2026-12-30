@@ -179,6 +179,23 @@ func TestLoadRejectsInvalid(t *testing.T) {
 			s = strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
 			return strings.Replace(s, `"nats_subject_prefix": "jobs.posting"`, `"nats_subject_prefix": "jobs.>"`, 1)
 		}},
+		{"nats http scheme", func(s string) string {
+			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+			return strings.Replace(s, `"nats_url": ""`, `"nats_url": "http://localhost:4222"`, 1)
+		}},
+		{"nats missing host", func(s string) string {
+			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+			return strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://"`, 1)
+		}},
+		{"nats empty server", func(s string) string {
+			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+			return strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222,"`, 1)
+		}},
+		{"nats hook configured", func(s string) string {
+			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+			s = strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
+			return strings.Replace(s, `"hook_cmd": []`, `"hook_cmd": ["/bin/true"]`, 1)
+		}},
 		{"negative nats timeout", func(s string) string {
 			return strings.Replace(s, `"nats_publish_timeout_seconds": 5`, `"nats_publish_timeout_seconds": -1`, 1)
 		}},

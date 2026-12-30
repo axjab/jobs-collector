@@ -103,6 +103,9 @@ func TestOptionsDefaultsAndValidation(t *testing.T) {
 		{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "bad prefix"},
 		{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "jobs.>"},
 		{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "jobs."},
+		{URL: "http://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"},
+		{URL: "nats://", Stream: "JOBS", SubjectPrefix: "jobs"},
+		{URL: "nats://example:4222,", Stream: "JOBS", SubjectPrefix: "jobs"},
 	}
 	for _, opts := range invalidOptions {
 		err := New(opts).Publish(context.Background(), "jobs.rbc", "id-1", []byte(`{}`))
@@ -185,6 +188,30 @@ func TestStreamConfigAndSubjectCheck(t *testing.T) {
 	}
 	if err := checkStreamSubjects(nil, "jobs.ingress"); err == nil {
 		t.Fatal("nil stream info accepted")
+	}
+}
+
+func TestConnectValidationAndClose(t *testing.T) {
+	var nilPublisher *Publisher
+	if err := nilPublisher.Connect(context.Background()); err == nil {
+		t.Fatal("nil publisher Connect succeeded")
+	}
+	closed := New(Options{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"})
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Connect(context.Background()); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("closed Connect error = %v", err)
+	}
+	bad := New(Options{URL: "http://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"})
+	if err := bad.Connect(context.Background()); err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("bad URL Connect error = %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p := New(Options{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"})
+	if err := p.Connect(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Connect error = %v", err)
 	}
 }
 

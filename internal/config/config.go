@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -177,8 +178,14 @@ func (cfg Config) Validate() error {
 		if strings.TrimSpace(cfg.NatsURL) == "" {
 			return errors.New("config: nats_url must be non-empty when delivery_mode is nats")
 		}
+		if err := validateNatsURLs(cfg.NatsURL); err != nil {
+			return err
+		}
 		if strings.TrimSpace(cfg.NatsStream) == "" {
 			return errors.New("config: nats_stream must be non-empty")
+		}
+		if len(cfg.HookCmd) > 0 {
+			return errors.New("config: hook_cmd must be empty when delivery_mode is nats")
 		}
 	}
 	if cfg.NatsPublishTimeoutSeconds < 1 {
@@ -215,6 +222,34 @@ func (cfg Config) Validate() error {
 		var obj map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
 			return fmt.Errorf("config: sources[%d].options must be a non-null JSON object", i)
+		}
+	}
+	return nil
+}
+
+func validateNatsURLs(raw string) error {
+	for _, part := range strings.Split(raw, ",") {
+		server := strings.TrimSpace(part)
+		if server == "" {
+			return errors.New("config: nats_url contains an empty server URL")
+		}
+		u, err := url.Parse(server)
+		if err != nil {
+			return errors.New("config: nats_url is not a valid URL")
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "nats", "tls":
+		default:
+			return errors.New("config: nats_url must use nats:// or tls:// scheme")
+		}
+		if u.Hostname() == "" {
+			return errors.New("config: nats_url must include a host")
+		}
+		if port := u.Port(); port != "" {
+			n, err := strconv.ParseUint(port, 10, 16)
+			if err != nil || n == 0 {
+				return errors.New("config: nats_url contains an invalid port")
+			}
 		}
 	}
 	return nil

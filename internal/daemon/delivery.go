@@ -42,7 +42,7 @@ func (r *runner) pendingDeliveries(ctx context.Context) error {
 		exp, expOK := r.pendingExpiry(p)
 		due := !nextOK || !next.After(now)
 		expired := expOK && !exp.After(now)
-		if due || expired {
+		if p.Sink != r.currentSink() || due || expired {
 			ids = append(ids, id)
 		}
 	}
@@ -107,6 +107,9 @@ func (r *runner) attemptDelivery(ctx context.Context, eventID string) error {
 	if !ok {
 		return nil
 	}
+	if p.Sink != r.currentSink() {
+		return r.failSinkMismatch(eventID, p)
+	}
 	if p.Path == "" {
 		p.Path = filepath.Join(r.inboxAbs, eventID+".json")
 	}
@@ -163,11 +166,37 @@ func (r *runner) attemptDelivery(ctx context.Context, eventID string) error {
 	if src, _, ok := source.SplitID(p.PostingID); ok {
 		fields["source"] = src
 	}
-	if p.Sink == state.SinkNATS {
+	switch {
+	case p.Sink == state.SinkNATS:
 		r.log("info", "nats_published", "event published to NATS", fields)
-	} else {
+	case len(r.cfg.HookCmd) == 0:
+		r.log("info", "event_spooled", "event written to spool; no hook configured", fields)
+	default:
 		r.log("info", "hook_ok", "hook delivery acknowledged event", fields)
 	}
+	return nil
+}
+
+func (r *runner) failSinkMismatch(eventID string, p state.PendingDelivery) error {
+	st := r.st.State()
+	delete(st.PendingDelivery, eventID)
+	r.setSeenStatus(p.PostingID, state.StatusFailed)
+	r.refreshHealth()
+	if err := r.st.Save(); err != nil {
+		return err
+	}
+	fields := map[string]any{
+		"event_id":        eventID,
+		"posting_id":      p.PostingID,
+		"sink":            p.Sink,
+		"configured_sink": r.currentSink(),
+		"attempts":        p.Attempts,
+		"error":           "pending delivery sink does not match configured delivery mode",
+	}
+	if src, _, ok := source.SplitID(p.PostingID); ok {
+		fields["source"] = src
+	}
+	r.log("warn", "delivery_sink_mismatch", "pending delivery sink does not match configured delivery mode; dropping", fields)
 	return nil
 }
 
@@ -204,12 +233,16 @@ func (r *runner) deliver(ctx context.Context, eventID string, p state.PendingDel
 		if prefix == "" {
 			prefix = config.DefaultNatsSubjectPrefix
 		}
+		wasBroken := r.natsBroken
 		err := r.publisher.Publish(ctx, prefix+"."+src, eventID, payload)
 		if err != nil {
 			r.natsBroken = true
 			return err
 		}
 		r.natsBroken = false
+		if wasBroken {
+			r.log("info", "nats_connected", "NATS connection restored", nil)
+		}
 		return nil
 	default:
 		return fmt.Errorf("daemon: unknown delivery sink %q", p.Sink)
@@ -347,7 +380,7 @@ func (r *runner) refreshHealth() {
 	reason := ""
 	if full {
 		reason = "outbox_full"
-	} else if r.natsBroken {
+	} else if r.cfg.DeliveryMode == "nats" && (r.natsBroken || r.publisher == nil || !r.publisher.Connected()) {
 		reason = "nats_unavailable"
 	}
 	snapshot := healthDelivery{

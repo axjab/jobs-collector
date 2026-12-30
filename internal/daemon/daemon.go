@@ -33,6 +33,7 @@ const (
 
 // publisher is the optional NATS publisher used by the NATS sink.
 type publisher interface {
+	Connect(ctx context.Context) error
 	Publish(ctx context.Context, subject, msgID string, payload []byte) error
 	Connected() bool
 	Close() error
@@ -121,8 +122,16 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 		health:    newHealthTracker(now, 2*time.Duration(cfg.FastIntervalSeconds)*time.Second),
 		publisher: pub,
 	}
-	r.refreshHealth()
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
+	if r.publisher != nil {
+		if err := r.publisher.Connect(ctx); err != nil {
+			r.natsBroken = true
+			r.log("warn", "nats_unavailable", "NATS connection unavailable; events will be queued", map[string]any{
+				"error": safeError(err),
+			})
+		}
+	}
+	r.refreshHealth()
 
 	if cfg.HealthAddr != "" {
 		mux := http.NewServeMux()

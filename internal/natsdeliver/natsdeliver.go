@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,29 @@ func New(opts Options) *Publisher {
 		opts.PublishTimeout = defaultPublishTimeout
 	}
 	return &Publisher{opts: opts}
+}
+
+// Connect establishes the NATS connection without publishing. It performs no
+// stream modification and is safe to call repeatedly.
+func (p *Publisher) Connect(ctx context.Context) error {
+	if p == nil {
+		return errors.New("natsdeliver: nil publisher")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return errors.New("natsdeliver: publisher is closed")
+	}
+	if err := validateOptions(p.opts); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return p.ensureConnectedLocked(ctx)
 }
 
 // Publish sends payload to subject as a JetStream message with the standard
@@ -169,6 +193,9 @@ func validateOptions(opts Options) error {
 	if strings.TrimSpace(opts.URL) == "" {
 		return errors.New("natsdeliver: URL is required")
 	}
+	if err := validateNatsURLs(opts.URL); err != nil {
+		return err
+	}
 	if strings.TrimSpace(opts.Stream) == "" {
 		return errors.New("natsdeliver: Stream is required")
 	}
@@ -183,6 +210,34 @@ func validateOptions(opts Options) error {
 	}
 	if strings.HasPrefix(opts.SubjectPrefix, ".") || strings.HasSuffix(opts.SubjectPrefix, ".") || strings.Contains(opts.SubjectPrefix, "..") {
 		return fmt.Errorf("natsdeliver: SubjectPrefix %q is not a valid subject prefix", opts.SubjectPrefix)
+	}
+	return nil
+}
+
+func validateNatsURLs(raw string) error {
+	for _, part := range strings.Split(raw, ",") {
+		server := strings.TrimSpace(part)
+		if server == "" {
+			return errors.New("natsdeliver: URL contains an empty server URL")
+		}
+		u, err := url.Parse(server)
+		if err != nil {
+			return errors.New("natsdeliver: URL is not valid")
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "nats", "tls":
+		default:
+			return errors.New("natsdeliver: URL must use nats:// or tls:// scheme")
+		}
+		if u.Hostname() == "" {
+			return errors.New("natsdeliver: URL must include a host")
+		}
+		if port := u.Port(); port != "" {
+			n, err := strconv.ParseUint(port, 10, 16)
+			if err != nil || n == 0 {
+				return errors.New("natsdeliver: URL contains an invalid port")
+			}
+		}
 	}
 	return nil
 }
