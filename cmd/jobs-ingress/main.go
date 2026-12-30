@@ -13,6 +13,7 @@ import (
 
 	"jobsingress/internal/config"
 	"jobsingress/internal/daemon"
+	"jobsingress/internal/termui"
 )
 
 func main() {
@@ -47,15 +48,17 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "jobs-ingress: --full requires --once")
 		return 2
 	}
+	output := termui.NewOutput(stderr)
+	defer output.Close()
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		writeError(stderr, err)
+		writeError(output, err)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := daemon.Run(ctx, cfg, once, full, stderr); err != nil {
-		writeError(stderr, err)
+	if err := daemon.Run(ctx, cfg, once, full, output); err != nil {
+		writeError(output, err)
 		return 1
 	}
 	return 0

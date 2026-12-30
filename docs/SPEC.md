@@ -58,8 +58,10 @@ retention/pruning, databases/brokers, and provider-specific scraping languages.
 
 ## Constraints
 
-- Single host, one OS user, Go 1.24 standard library only (`go.mod` has no
-  `require`).
+- Single host, one OS user, Go 1.26 required. External Go modules are limited
+  to `internal/termui` and its CLI presentation wiring (Bubble Tea v2.4.2,
+  Lip Gloss v2.1.2, colorprofile v0.4.3, x/term v0.2.2); adapters, event,
+  state, delivery, config, daemon, and health code stay standard library only.
 - The daemon writes only inside configured `state_dir` and `inbox_dir`; never
   career-ops or `{DATA_ROOT}` files.
 - Config still requires explicit paths; no daemon code introduces `/var/lib`
@@ -86,6 +88,10 @@ jobs-ingress --config <path> [--once] [--full]
 - Exit codes: 0 completed (anomalies/per-item failures never change exit code);
   1 fatal (invalid config/state/options, state/inbox I/O error, lock held);
   2 usage error.
+- Interactive `stderr` is human-readable; redirected or non-TTY `stderr`
+  retains the canonical JSON log lines byte-for-byte. Empty or `dumb` `TERM`,
+  and renderer startup/failure fallback, use plain human lines without terminal
+  control sequences.
 - Single instance: non-blocking `flock` on `{state_dir}/lock`.
 - Provider construction (`registry.Build`) happens before `state.Open` and inbox
   creation, so unknown source types or malformed adapter options leave no state
@@ -298,6 +304,15 @@ are `posting_id`; pass logs carry `source` and `discovery`
 `discovery`. Stats contain only JSON scalars. Never log description text,
 credentials, or full page bodies.
 
+The JSON object above (`ts`, `level`, `event`, `message`, plus optional
+scalar/context fields) is the canonical daemon record and the exact redirected
+`stderr` output. On an interactive TTY the same record is presented inline as
+`YYYY-MM-DD HH:MM:SS.mmmZ  LEVEL  message` followed by lexicographically sorted
+` · key=value` context fields (no trailing ` · ` when there is no context);
+levels are uppercased and padded so messages align, and control runes in
+displayed values are replaced with spaces. Presentation never changes fields,
+alert payloads, or daemon log rules.
+
 ## Health endpoint
 
 Opt-in via non-empty `health_addr`; the daemon binds that TCP address at startup
@@ -467,6 +482,8 @@ fields or malformed posting IDs → fatal without overwriting.
 - `internal/daemon`: `Run(ctx, cfg, once, full, stderr) error` (plus unexported
   `runWithProviders` for fake-provider tests, and the optional `/health` tracker
   and server).
+- `internal/termui`: `Output`, `NewOutput(io.Writer) *Output`, `Output.Write`,
+  `Output.Close` (inline TTY log presentation; non-TTY writes pass through).
 
 HTTP behavior (RBC client): every request `User-Agent: <config.user_agent>`;
 `/widgets` adds JSON content/accept and `Referer`/`Origin` from base URL; detail

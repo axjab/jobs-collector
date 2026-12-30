@@ -22,6 +22,12 @@ the daemon binary; state and inbox paths always come from the config file.
 | `just run full <config>` | Force one full pass and exit (`--once --full`) |
 | `just clean` | Remove `bin/` |
 
+On an interactive terminal, daemon logs render inline as human-readable lines
+with a UTC timestamp, aligned level, message, and sorted context fields;
+`NO_COLOR` disables color styling. Empty or `dumb` `TERM` and renderer failure
+fall back to plain human lines without terminal controls. Redirected or
+non-TTY `stderr` remains the canonical JSON log stream byte-for-byte.
+
 Formatting and vetting are folded into `just check`; apply formatting with
 `go fmt ./...`.
 
