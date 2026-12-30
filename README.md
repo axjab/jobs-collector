@@ -47,6 +47,12 @@ only inside those two directories. Set `health_addr` (for example
 disable it. Add more providers under `sources` with registered adapter types
 (`rbc` today).
 
+## Architecture
+
+[Animated system architecture diagram](docs/daemon-architecture.html) — open in a
+browser for the live motion view (GitHub strips scripts from Markdown, so the
+interactive HTML is linked rather than inlined).
+
 ## Development
 
 Unit tests use `testdata/` fixtures and `httptest` only; they make zero live
