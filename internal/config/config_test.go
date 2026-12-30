@@ -50,6 +50,22 @@ func TestLoadValid(t *testing.T) {
 	if !strings.Contains(string(cfg.Sources[0].Options), `"ottawa-gatineau"`) {
 		t.Fatalf("source options altered: %s", cfg.Sources[0].Options)
 	}
+	if cfg.HealthAddr != "" {
+		t.Fatalf("omitted health_addr = %q, want empty", cfg.HealthAddr)
+	}
+	for _, addr := range []string{"127.0.0.1:8080", "[::1]:0"} {
+		t.Run("health_addr "+addr, func(t *testing.T) {
+			withAddr := strings.Replace(validConfig, `"alert_cmd": [],`,
+				`"alert_cmd": [],`+"\n  "+`"health_addr": "`+addr+`",`, 1)
+			c, err := Load(writeTemp(t, withAddr))
+			if err != nil {
+				t.Fatalf("Load health_addr %q: %v", addr, err)
+			}
+			if c.HealthAddr != addr {
+				t.Fatalf("HealthAddr = %q, want %q", c.HealthAddr, addr)
+			}
+		})
+	}
 }
 
 func TestLoadRejectsUnknownField(t *testing.T) {
@@ -109,6 +125,15 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		}},
 		{"options string", func(s string) string {
 			return strings.Replace(s, validSource, `{"id": "rbc", "type": "rbc", "options": "rbc"}`, 1)
+		}},
+		{"health_addr with scheme", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"health_addr": "http://127.0.0.1:8080",`, 1)
+		}},
+		{"health_addr missing port", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"health_addr": "127.0.0.1",`, 1)
+		}},
+		{"health_addr port out of range", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"health_addr": "localhost:70000",`, 1)
 		}},
 		{"trailing json", func(s string) string { return s + ` {"x":1}` }},
 	}

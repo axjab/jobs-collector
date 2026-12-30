@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -36,6 +38,7 @@ type Config struct {
 	SummonTimeoutSeconds  int            `json:"summon_timeout_seconds"`
 	SummonCmd             []string       `json:"summon_cmd"`
 	AlertCmd              []string       `json:"alert_cmd"`
+	HealthAddr            string         `json:"health_addr"`
 	Sources               []SourceConfig `json:"sources"`
 }
 
@@ -101,6 +104,15 @@ func (cfg Config) Validate() error {
 	}
 	if len(cfg.AlertCmd) > 0 && cfg.AlertCmd[0] == "" {
 		return errors.New("config: alert_cmd argv[0] must be non-empty")
+	}
+	if cfg.HealthAddr != "" {
+		_, port, err := net.SplitHostPort(cfg.HealthAddr)
+		if err != nil {
+			return errors.New("config: health_addr must be a TCP host:port address")
+		}
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return errors.New("config: health_addr must be a TCP host:port address")
+		}
 	}
 	if len(cfg.Sources) == 0 {
 		return errors.New("config: sources must contain at least one source")

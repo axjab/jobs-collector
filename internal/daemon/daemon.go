@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"jobsingress/internal/config"
@@ -74,8 +76,26 @@ func runWithProviders(ctx context.Context, cfg config.Config, providers map[stri
 		stderr:    stderr,
 		inboxAbs:  inboxAbs,
 		rng:       rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
+		health:    newHealthTracker(now, 2*time.Duration(cfg.FastIntervalSeconds)*time.Second),
 	}
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full})
+
+	if cfg.HealthAddr != "" {
+		mux := http.NewServeMux()
+		mux.Handle("/health", r.health)
+		srv, err := startHealthServer(cfg.HealthAddr, mux, func(err error) {
+			r.log("error", "health_server_failed", "health server failed", map[string]any{"error": err.Error()})
+		})
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := srv.Close(); err != nil {
+				r.log("warn", "health_shutdown_failed", "health server shutdown failed", map[string]any{"error": err.Error()})
+			}
+		}()
+		r.log("info", "health_listening", "health endpoint listening", map[string]any{"addr": srv.Addr()})
+	}
 
 	var runErr error
 	if once {
@@ -101,6 +121,8 @@ type runner struct {
 	stderr    io.Writer
 	inboxAbs  string
 	rng       *rand.Rand
+	health    *healthTracker
+	logMu     sync.Mutex
 }
 
 func formatTime(t time.Time) string {
@@ -126,6 +148,8 @@ func sha256Hex(data []byte) string {
 }
 
 func (r *runner) log(level, eventName, message string, fields map[string]any) {
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
 	line := map[string]any{
 		"ts":      formatTime(r.now()),
 		"level":   level,
@@ -212,7 +236,13 @@ func (r *runner) runOnce(ctx context.Context, full bool) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	return r.enrichDetails(ctx)
+	if err := r.enrichDetails(ctx); err != nil {
+		return err
+	}
+	if ctx.Err() == nil {
+		r.health.markSuccess()
+	}
+	return nil
 }
 
 func (r *runner) runLoop(ctx context.Context) error {
@@ -256,6 +286,7 @@ func (r *runner) runLoop(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		r.health.markSuccess()
 		if err := r.sleepFast(ctx); err != nil {
 			if ctx.Err() != nil {
 				return nil
