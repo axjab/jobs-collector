@@ -21,6 +21,8 @@ RBC-specific CLI/binary and v1 state references retained only as history.
 - Update event golden contract (`posting.id`, `source:"rbc"`), example config
   `/var/lib/jobs-ingress`, docs, and tests including multi-source proof and
   malformed-config/v1 CLI checks.
+- Add opt-in `/health` endpoint (`health_addr`, JSON lifecycle statuses, logs,
+  tests) and keep the config/docs contract current.
 
 ## i001 — Historical RBC-only draft (superseded)
 

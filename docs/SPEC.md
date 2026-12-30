@@ -108,6 +108,7 @@ jobs-ingress --config <path> [--once] [--full]
   "summon_timeout_seconds": 60,
   "summon_cmd": ["/usr/local/bin/jobs-ingress-summon"],
   "alert_cmd": [],
+  "health_addr": "",
   "sources": [
     {
       "id": "rbc",
@@ -128,7 +129,9 @@ Global validation: `state_dir`, `inbox_dir`, `user_agent` non-empty; intervals �
 (full ≥ 60); `request_timeout_seconds` ≥ 1; `max_retries` ≥ 0;
 `detail_min_interval_ms` ≥ 0; `detail_retry_batch` ≥ 0;
 `summon_timeout_seconds` ≥ 1; `summon_cmd` non-empty argv; `alert_cmd` optional;
-at least one source; source IDs unique and matching `^[a-z0-9][a-z0-9_-]*$`;
+`health_addr` optional (empty disables the endpoint; non-empty must be a TCP
+`host:port` address with a decimal port 0–65535); at least one source; source IDs
+unique and matching `^[a-z0-9][a-z0-9_-]*$`;
 source types non-empty; each source `options` is a non-null JSON object. Strict
 unknown-field and trailing-data rejection remains at the top level.
 `backfill_emit` is one daemon-wide boolean applied independently to each source.
@@ -295,6 +298,30 @@ are `posting_id`; pass logs carry `source` and `discovery`
 `discovery`. Stats contain only JSON scalars. Never log description text,
 credentials, or full page bodies.
 
+## Health endpoint
+
+Opt-in via non-empty `health_addr`; the daemon binds that TCP address at startup
+(configured `:0` exposes the ephemeral port in the `health_listening` log). A
+bind failure is fatal (exit 1). The server starts after state/inbox setup and is
+shut down during daemon exit; `Serve` and shutdown errors log
+`health_server_failed` (error) and `health_shutdown_failed` (warn). Startup logs
+`health_listening` with the bound `addr`. The server uses a 5 s header read
+timeout and a 5 s graceful shutdown.
+
+Exact route `GET /health` (other paths 404; other methods 405 with `Allow: GET`).
+Responses are JSON plus newline with `Content-Type: application/json` and
+`Cache-Control: no-store`:
+
+- `503 {"status":"starting","last_success_at":null}` before the first complete
+  cycle.
+- `200 {"status":"ok","last_success_at":"<ts>"}` when the latest completed cycle
+  is at most `2 * fast_interval_seconds` old.
+- `503 {"status":"stale","last_success_at":"<ts>"}` when older (strictly `>`).
+
+`last_success_at` uses the state/log UTC RFC3339 ms format. The heartbeat is
+marked only after a full cycle (passes, pending summons, enrichment) completes
+without cancellation; the endpoint exposes no state, config, or posting content.
+
 ## State file `{state_dir}/state.json` (version 2)
 
 ```json
@@ -412,9 +439,11 @@ fields or malformed posting IDs → fatal without overwriting.
    summon immediately. On fetch error leave entry queued and log `detail_failed`.
 6. **Logs:** one JSON object per line on stderr: `{"ts":"<RFC3339 ms UTC>",
    "level":"info|warn|error","event":"<name>","message":"<text>"}` plus optional
-   scalar/context fields. Info events: `run_start`, `full_pass`, `fast_pass`,
-   `event_emitted`, `summon_ok`, `enrichment_ok`, `run_done`. Never log posting
-   description text, credentials, or full page bodies.
+   scalar/context fields. Info events: `run_start`, `health_listening`,
+   `full_pass`, `fast_pass`, `event_emitted`, `summon_ok`, `enrichment_ok`,
+   `run_done`. Health warning/error events: `health_server_failed`,
+   `health_shutdown_failed`. Never log posting description text, credentials, or
+   full page bodies.
 7. **Untrusted content:** HTML/JSON values are data only; never
    shell-interpolated; alert messages contain fixed text plus integer counts and
    validated sitemap URLs/reqIds.
@@ -436,7 +465,8 @@ fields or malformed posting IDs → fatal without overwriting.
   timeout, stateDir, eventID, path, sha)`, `Alert(ctx, argv, timeout, kind,
   message)`.
 - `internal/daemon`: `Run(ctx, cfg, once, full, stderr) error` (plus unexported
-  `runWithProviders` for fake-provider tests).
+  `runWithProviders` for fake-provider tests, and the optional `/health` tracker
+  and server).
 
 HTTP behavior (RBC client): every request `User-Agent: <config.user_agent>`;
 `/widgets` adds JSON content/accept and `Referer`/`Origin` from base URL; detail
@@ -452,8 +482,8 @@ adapter's mutable throttle state.
 
 Checked-in `config.example.json` targets `state_dir: "/var/lib/jobs-ingress"`,
 `inbox_dir: "/var/lib/jobs-ingress/inbox"`, `summon_cmd:
-["/usr/local/bin/jobs-ingress-summon"]`, and one `rbc` source. Future systemd
-deploy artifact name is `jobs-ingress.service`.
+["/usr/local/bin/jobs-ingress-summon"]`, `health_addr: ""` (disabled), and one
+`rbc` source. Future systemd deploy artifact name is `jobs-ingress.service`.
 
 ## Verification
 
@@ -466,6 +496,8 @@ test -x bin/jobs-ingress
 bin/jobs-ingress >/dev/null 2>&1; test "$?" -eq 2
 just test ./internal/source ./internal/registry ./internal/daemon \
   -run 'TestPostingID|TestProviderScopedIDsAndEmitOnce|TestProviderBackfillIndependent' -v
+just test ./internal/config ./internal/daemon \
+  -run 'TestLoadValid|TestLoadRejectsInvalid|TestHealthEndpointLifecycle|TestHealthListenFailure' -v
 ```
 
 Prove malformed adapter config has no side effects with a temporary config valid

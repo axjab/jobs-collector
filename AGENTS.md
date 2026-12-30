@@ -40,7 +40,7 @@ Any live acceptance is explicit and never part of `just check`.
 - `internal/state/` — atomic v2 JSON state store (rejects v1) and `flock` lock.
 - `internal/deliver/` — atomic spool writes, sha256, summon/alert hook execution.
 - `internal/daemon/` — orchestration: per-provider full/fast passes, backfill,
-  enrichment, retries.
+  enrichment, retries, and optional `/health` endpoint.
 - `testdata/` — fixtures only; never add secrets or postings.
 - `deploy/` — future `jobs-ingress.service` deploy artifact.
 

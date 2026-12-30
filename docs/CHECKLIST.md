@@ -29,6 +29,10 @@
   `detected_at`; pending delivery survives provider removal from config.
 - [ ] State v2 verified: exact structures, non-nil maps, malformed posting IDs
   rejected, v1 files rejected as `unsupported state version 1` without rewrite.
+- [ ] Optional `/health` verified: empty `health_addr` disables it; valid TCP
+  host:port syntax accepted and malformed values rejected; GET returns 503
+  starting/stale and 200 ok with JSON headers, 404 unknown path, 405 + Allow GET
+  for other methods, bind failure is fatal, lifecycle logs emitted.
 - [ ] Untrusted content treated as data; logs contain no description
   text/secrets; writes confined to `state_dir` and `inbox_dir`.
 - [ ] Malformed adapter config CLI check leaves no state/inbox dirs; v1 state CLI

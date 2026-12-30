@@ -36,8 +36,10 @@ just run once config.json
 
 `config.example.json` targets `/var/lib/jobs-ingress`; for a non-root local run,
 point `state_dir` and `inbox_dir` at a writable directory. The daemon writes
-only inside those two directories. Add more providers under `sources` with
-registered adapter types (`rbc` today).
+only inside those two directories. Set `health_addr` (for example
+`127.0.0.1:8080`) to enable the opt-in `GET /health` heartbeat; leave it empty to
+disable it. Add more providers under `sources` with registered adapter types
+(`rbc` today).
 
 ## Development
 
