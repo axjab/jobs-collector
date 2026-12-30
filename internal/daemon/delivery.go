@@ -196,7 +196,7 @@ func (r *runner) failSinkMismatch(eventID string, p state.PendingDelivery) error
 	if src, _, ok := source.SplitID(p.PostingID); ok {
 		fields["source"] = src
 	}
-	r.log("warn", "delivery_sink_mismatch", "pending delivery sink does not match configured delivery mode; dropping", fields)
+	r.log("error", "delivery_sink_mismatch", "pending delivery sink does not match configured delivery mode; dropping", fields)
 	return nil
 }
 
@@ -292,9 +292,9 @@ func (r *runner) logDeliveryFailure(eventID string, p state.PendingDelivery, err
 		fields["source"] = src
 	}
 	if p.Sink == state.SinkNATS {
-		r.log("warn", "nats_publish_failed", "NATS publish failed", fields)
+		r.log("error", "nats_publish_failed", "NATS publish failed", fields)
 	} else {
-		r.log("warn", "hook_failed", "hook delivery failed", fields)
+		r.log("error", "hook_failed", "hook delivery failed", fields)
 	}
 }
 

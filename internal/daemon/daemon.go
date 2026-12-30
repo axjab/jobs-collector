@@ -126,7 +126,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	if r.publisher != nil {
 		if err := r.publisher.Connect(ctx); err != nil {
 			r.natsBroken = true
-			r.log("warn", "nats_unavailable", "NATS connection unavailable; events will be queued", map[string]any{
+			r.log("error", "nats_unavailable", "NATS connection unavailable; events will be queued", map[string]any{
 				"error": safeError(err),
 			})
 		}

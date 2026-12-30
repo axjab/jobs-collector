@@ -284,15 +284,15 @@ Logs use explicit hook terminology: `hook_ok` / `hook_failed`; failures include
 error detail (captured stderr capped at 512 bytes) and retry under the delivery
 deadline. Spool-only runs with empty `hook_cmd` log `event_spooled`.
 Pending records whose stored sink does not match the configured delivery mode
-are not delivered; they are marked `failed` with a `delivery_sink_mismatch`
-warning.
+  are not delivered; they are marked `failed` with a `delivery_sink_mismatch`
+  error.
 
 ### NATS JetStream
 
 - Official `github.com/nats-io/nats.go` client; connection is attempted at
   startup and lazily at publish. Initial NATS unavailability is non-fatal:
-  `nats_unavailable` is logged with error detail, health is degraded, and
-  ingestion queues until outbox caps with retry/backoff.
+  `nats_unavailable` is logged at error with error detail, health is degraded,
+  and ingestion queues until outbox caps with retry/backoff.
 - Configured stream is ensured on first publish: if missing, create with file
   storage, replica 1, subjects `<nats_subject_prefix>.>`; if existing, require
   that exact subject filter and refuse to mutate an incompatible stream.
@@ -321,7 +321,7 @@ warning.
   `sink`, `attempts`, `expires_at`, and error.
 - Success removes pending, sets `delivery_status:"delivered"`, saves, and logs
   `hook_ok`, `event_spooled` (empty `hook_cmd`), or `nats_published`. Failure logs
-  `hook_failed` or `nats_publish_failed` at warn with attempts, next try time,
+  `hook_failed` or `nats_publish_failed` at error with attempts, next try time,
   and error.
 - Pending delivery survives provider removal; v2 migrated pending records use
   sink `hook`. A pending record whose sink does not match the configured mode is

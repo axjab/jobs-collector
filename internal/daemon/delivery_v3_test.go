@@ -149,6 +149,9 @@ func TestNATSPublishFailureRetainsPendingAndRecovers(t *testing.T) {
 	if !strings.Contains(logs, `"event":"nats_publish_failed"`) || !strings.Contains(logs, "broker unavailable") {
 		t.Fatalf("missing nats_publish_failed error log: %s", logs)
 	}
+	if got := logLevel(t, logs, "nats_publish_failed"); got != "error" {
+		t.Fatalf("nats_publish_failed level = %q, want error", got)
+	}
 	st := readStateFile(t, cfg)
 	if len(st.PendingDelivery) != 1 || st.Seen["alpha:7"].DeliveryStatus != state.StatusPending {
 		t.Fatalf("state after failure = seen:%+v pending:%+v", st.Seen["alpha:7"], st.PendingDelivery)
@@ -193,6 +196,9 @@ func TestDeliveryExpiresAtMaxAge(t *testing.T) {
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
 	if !strings.Contains(logs, `"event":"hook_failed"`) || !strings.Contains(logs, "hook-failure") {
 		t.Fatalf("missing hook_failed error log: %s", logs)
+	}
+	if got := logLevel(t, logs, "hook_failed"); got != "error" {
+		t.Fatalf("hook_failed level = %q, want error", got)
 	}
 	st := readStateFile(t, cfg)
 	if len(st.PendingDelivery) != 1 {
@@ -308,6 +314,18 @@ func TestNATSAuditRetentionCleanup(t *testing.T) {
 	}
 }
 
+func logLevel(t *testing.T, logs, eventName string) string {
+	t.Helper()
+	for _, l := range parseLogs(t, logs) {
+		if l["event"] == eventName {
+			level, _ := l["level"].(string)
+			return level
+		}
+	}
+	t.Fatalf("missing %s log: %s", eventName, logs)
+	return ""
+}
+
 func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
@@ -319,6 +337,9 @@ func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
 	logs := runProvidersCycleWithSink(t, cfg, providers, pub, clock)
 	if !strings.Contains(logs, `"event":"nats_unavailable"`) || !strings.Contains(logs, "nats down") {
 		t.Fatalf("missing nats_unavailable startup log: %s", logs)
+	}
+	if got := logLevel(t, logs, "nats_unavailable"); got != "error" {
+		t.Fatalf("nats_unavailable level = %q, want error", got)
 	}
 	pub.mu.Lock()
 	calls := pub.connectCalls
@@ -372,6 +393,9 @@ func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
 	}
 	if !strings.Contains(logs, `"event":"delivery_sink_mismatch"`) {
 		t.Fatalf("missing delivery_sink_mismatch log: %s", logs)
+	}
+	if got := logLevel(t, logs, "delivery_sink_mismatch"); got != "error" {
+		t.Fatalf("delivery_sink_mismatch level = %q, want error", got)
 	}
 	st := readStateFile(t, cfg)
 	if len(st.PendingDelivery) != 0 || st.Seen["alpha:7"].DeliveryStatus != state.StatusFailed {
