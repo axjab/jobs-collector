@@ -7,10 +7,11 @@ import (
 	"testing"
 )
 
+const validSource = `{"id": "rbc", "type": "rbc", "options": {"base_url": "https://jobs.rbc.com", "slices": [{"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}, {"name": "keywords-example", "keywords": "analyst"}]}}`
+
 const validConfig = `{
-  "state_dir": "/tmp/rbc-state",
-  "inbox_dir": "/tmp/rbc-inbox",
-  "base_url": "https://jobs.rbc.com",
+  "state_dir": "/tmp/jobs-ingress-state",
+  "inbox_dir": "/tmp/jobs-ingress-inbox",
   "user_agent": "TestAgent/1.0",
   "fast_interval_seconds": 45,
   "full_interval_seconds": 3600,
@@ -20,11 +21,10 @@ const validConfig = `{
   "backfill_emit": false,
   "detail_retry_batch": 10,
   "summon_timeout_seconds": 60,
-  "summon_cmd": ["/usr/local/bin/rbc-agent-summon"],
+  "summon_cmd": ["/usr/local/bin/jobs-ingress-summon"],
   "alert_cmd": [],
-  "slices": [
-    {"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}},
-    {"name": "keywords-example", "keywords": "analyst"}
+  "sources": [
+    ` + validSource + `
   ]
 }`
 
@@ -43,11 +43,12 @@ func TestLoadValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load valid: %v", err)
 	}
-	if cfg.StateDir != "/tmp/rbc-state" || cfg.FastIntervalSeconds != 45 || len(cfg.Slices) != 2 {
+	if cfg.StateDir != "/tmp/jobs-ingress-state" || cfg.FastIntervalSeconds != 45 ||
+		len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
-	if got := cfg.Slices[0].SelectedFields["city"]; len(got) != 2 || got[0] != "OTTAWA" || got[1] != "GATINEAU" {
-		t.Fatalf("selected_fields altered: %#v", got)
+	if !strings.Contains(string(cfg.Sources[0].Options), `"ottawa-gatineau"`) {
+		t.Fatalf("source options altered: %s", cfg.Sources[0].Options)
 	}
 }
 
@@ -63,24 +64,51 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		name string
 		edit func(string) string
 	}{
-		{"missing state_dir", func(s string) string { return strings.Replace(s, `"state_dir": "/tmp/rbc-state",`, `"state_dir": "",`, 1) }},
-		{"trailing slash base_url", func(s string) string { return strings.Replace(s, `"https://jobs.rbc.com"`, `"https://jobs.rbc.com/"`, 1) }},
-		{"fast interval zero", func(s string) string { return strings.Replace(s, `"fast_interval_seconds": 45`, `"fast_interval_seconds": 0`, 1) }},
-		{"full interval too low", func(s string) string { return strings.Replace(s, `"full_interval_seconds": 3600`, `"full_interval_seconds": 59`, 1) }},
+		{"missing state_dir", func(s string) string {
+			return strings.Replace(s, `"state_dir": "/tmp/jobs-ingress-state",`, `"state_dir": "",`, 1)
+		}},
+		{"fast interval zero", func(s string) string {
+			return strings.Replace(s, `"fast_interval_seconds": 45`, `"fast_interval_seconds": 0`, 1)
+		}},
+		{"full interval too low", func(s string) string {
+			return strings.Replace(s, `"full_interval_seconds": 3600`, `"full_interval_seconds": 59`, 1)
+		}},
 		{"negative retries", func(s string) string { return strings.Replace(s, `"max_retries": 3`, `"max_retries": -1`, 1) }},
-		{"empty summon_cmd", func(s string) string { return strings.Replace(s, `"summon_cmd": ["/usr/local/bin/rbc-agent-summon"]`, `"summon_cmd": []`, 1) }},
-		{"summon timeout zero", func(s string) string { return strings.Replace(s, `"summon_timeout_seconds": 60`, `"summon_timeout_seconds": 0`, 1) }},
-		{"duplicate slice name", func(s string) string {
-			return strings.Replace(s, `"name": "keywords-example"`, `"name": "ottawa-gatineau"`, 1)
+		{"empty summon_cmd", func(s string) string {
+			return strings.Replace(s, `"summon_cmd": ["/usr/local/bin/jobs-ingress-summon"]`, `"summon_cmd": []`, 1)
 		}},
-		{"empty slice name", func(s string) string {
-			return strings.Replace(s, `"name": "keywords-example"`, `"name": ""`, 1)
+		{"summon timeout zero", func(s string) string {
+			return strings.Replace(s, `"summon_timeout_seconds": 60`, `"summon_timeout_seconds": 0`, 1)
 		}},
-		{"slice neither selector", func(s string) string {
-			return strings.Replace(s, `{"name": "keywords-example", "keywords": "analyst"}`, `{"name": "keywords-example", "keywords": ""}`, 1)
+		{"no sources", func(s string) string {
+			return strings.Replace(s, validSource, "", 1)
 		}},
-		{"slice empty selected_fields values", func(s string) string {
-			return strings.Replace(s, `{"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}`, `{"name": "ottawa-gatineau", "selected_fields": {"city": []}}`, 1)
+		{"missing source id", func(s string) string {
+			return strings.Replace(s, `"id": "rbc"`, `"id": ""`, 1)
+		}},
+		{"bad source id uppercase", func(s string) string {
+			return strings.Replace(s, `"id": "rbc"`, `"id": "RBC"`, 1)
+		}},
+		{"bad source id space", func(s string) string {
+			return strings.Replace(s, `"id": "rbc"`, `"id": "bad id"`, 1)
+		}},
+		{"duplicate source id", func(s string) string {
+			return strings.Replace(s, validSource, validSource+",\n    "+validSource, 1)
+		}},
+		{"empty source type", func(s string) string {
+			return strings.Replace(s, `"type": "rbc"`, `"type": ""`, 1)
+		}},
+		{"options missing", func(s string) string {
+			return strings.Replace(s, `, "options": {"base_url": "https://jobs.rbc.com", "slices": [{"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}, {"name": "keywords-example", "keywords": "analyst"}]}`, "", 1)
+		}},
+		{"options null", func(s string) string {
+			return strings.Replace(s, validSource, `{"id": "rbc", "type": "rbc", "options": null}`, 1)
+		}},
+		{"options array", func(s string) string {
+			return strings.Replace(s, validSource, `{"id": "rbc", "type": "rbc", "options": []}`, 1)
+		}},
+		{"options string", func(s string) string {
+			return strings.Replace(s, validSource, `{"id": "rbc", "type": "rbc", "options": "rbc"}`, 1)
 		}},
 		{"trailing json", func(s string) string { return s + ` {"x":1}` }},
 	}

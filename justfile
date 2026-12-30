@@ -1,0 +1,42 @@
+# jobs-ingress: watch configured job sources, dedup per source, and deliver posting events atomically
+#
+#   help                          show this list
+#   build                         build bin/jobs-ingress
+#   test [pkgs...]                run Go tests (default: ./...)
+#   check                         verify interface, docs, scripts, gofmt, build, vet and tests
+#   run [loop|once|full] CONFIG   run the daemon loop, one cycle, or forced full cycle
+#   clean                         remove build artifacts
+#
+# Settings: CONFIG is a path to a JSON config file; see config.example.json.
+# State and inbox paths live in that config, not in this justfile.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Show this list
+help:
+    @just --justfile {{ quote(justfile()) }} --list --unsorted --no-aliases
+
+# Build bin/jobs-ingress
+build:
+    @mkdir -p bin
+    @go build -o bin/jobs-ingress ./cmd/jobs-ingress
+
+# Run Go tests (default ./...)
+[positional-arguments]
+test *pkgs:
+    @if [[ $# -eq 0 ]]; then go test ./...; else go test "$@"; fi
+
+# Check interface, docs, formatting, build, vet and tests
+[no-exit-message]
+check:
+    @tools/check.sh
+
+# Run the daemon: loop (default), once, or full (e.g. `just run once config.json`)
+[no-exit-message]
+[positional-arguments]
+run *args: build
+    @exec tools/run.sh "$@"
+
+# Remove build artifacts
+clean:
+    @rm -rf bin

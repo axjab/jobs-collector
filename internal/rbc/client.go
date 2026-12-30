@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"rbcjobs/internal/config"
+	"jobsingress/internal/source"
 )
 
 const (
@@ -29,23 +29,20 @@ var ErrBadResponse = errors.New("rbc: bad response")
 
 // Client talks to the RBC Phenom endpoints.
 type Client struct {
-	cfg  config.Config
-	now  func() time.Time
-	http *http.Client
+	baseURL    string
+	settings   source.HTTPSettings
+	httpClient *http.Client
 
 	detailMu        sync.Mutex
 	lastDetailStart time.Time
 }
 
-// NewClient creates an RBC client. now defaults to time.Now.
-func NewClient(cfg config.Config, now func() time.Time) *Client {
-	if now == nil {
-		now = time.Now
-	}
+// NewClient creates an RBC client.
+func NewClient(baseURL string, settings source.HTTPSettings) *Client {
 	return &Client{
-		cfg:  cfg,
-		now:  now,
-		http: &http.Client{Timeout: time.Duration(cfg.RequestTimeoutSeconds) * time.Second},
+		baseURL:    baseURL,
+		settings:   settings,
+		httpClient: &http.Client{Timeout: time.Duration(settings.RequestTimeoutSeconds) * time.Second},
 	}
 }
 
@@ -128,10 +125,10 @@ func (c *Client) WidgetsPage(ctx context.Context, q WidgetsQuery) (int, []ListJo
 	headers := map[string]string{
 		"Content-Type": "application/json",
 		"Accept":       "application/json",
-		"Referer":      c.cfg.BaseURL + "/ca/en/search-results",
-		"Origin":       c.cfg.BaseURL,
+		"Referer":      c.baseURL + "/ca/en/search-results",
+		"Origin":       c.baseURL,
 	}
-	data, err := c.do(ctx, http.MethodPost, c.cfg.BaseURL+"/widgets", body, headers, widgetsBodyCap, false)
+	data, err := c.do(ctx, http.MethodPost, c.baseURL+"/widgets", body, headers, widgetsBodyCap, false)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -196,7 +193,7 @@ func (c *Client) TotalHits(ctx context.Context) (int, error) {
 
 // SitemapIndex returns sitemap URLs from /sitemap_index.xml.
 func (c *Client) SitemapIndex(ctx context.Context) ([]string, error) {
-	data, err := c.do(ctx, http.MethodGet, c.cfg.BaseURL+"/sitemap_index.xml", nil,
+	data, err := c.do(ctx, http.MethodGet, c.baseURL+"/sitemap_index.xml", nil,
 		map[string]string{"Accept": "application/xml"}, sitemapBodyCap, false)
 	if err != nil {
 		return nil, err
@@ -253,7 +250,7 @@ func (c *Client) Detail(ctx context.Context, reqID, slug string) (DetailJob, err
 	if slug == "" {
 		slug = "job"
 	}
-	u := c.cfg.BaseURL + "/ca/en/job/" + url.PathEscape(reqID) + "/" + url.PathEscape(slug)
+	u := c.baseURL + "/ca/en/job/" + url.PathEscape(reqID) + "/" + url.PathEscape(slug)
 	data, err := c.do(ctx, http.MethodGet, u, nil,
 		map[string]string{"Accept": "text/html"}, detailBodyCap, true)
 	if err != nil {
@@ -318,7 +315,7 @@ func (c *Client) waitDetail(ctx context.Context) error {
 	c.detailMu.Lock()
 	defer c.detailMu.Unlock()
 	if !c.lastDetailStart.IsZero() {
-		wait := time.Duration(c.cfg.DetailMinIntervalMS)*time.Millisecond - time.Since(c.lastDetailStart)
+		wait := time.Duration(c.settings.DetailMinIntervalMS)*time.Millisecond - time.Since(c.lastDetailStart)
 		if wait > 0 {
 			t := time.NewTimer(wait)
 			select {
@@ -345,7 +342,7 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 }
 
 func (c *Client) do(ctx context.Context, method, rawURL string, body []byte, headers map[string]string, limit int64, throttleDetail bool) ([]byte, error) {
-	maxAttempts := 1 + c.cfg.MaxRetries
+	maxAttempts := 1 + c.settings.MaxRetries
 	if maxAttempts < 1 {
 		maxAttempts = 1
 	}
@@ -367,11 +364,11 @@ func (c *Client) do(ctx context.Context, method, rawURL string, body []byte, hea
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", c.cfg.UserAgent)
+		req.Header.Set("User-Agent", c.settings.UserAgent)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
-		resp, err := c.http.Do(req)
+		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()

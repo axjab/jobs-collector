@@ -1,3 +1,3 @@
-module rbcjobs
+module jobsingress
 
 go 1.24

@@ -1,0 +1,28 @@
+{
+  "state_dir": "/var/lib/jobs-ingress",
+  "inbox_dir": "/var/lib/jobs-ingress/inbox",
+  "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "fast_interval_seconds": 45,
+  "full_interval_seconds": 3600,
+  "request_timeout_seconds": 20,
+  "max_retries": 3,
+  "detail_min_interval_ms": 1000,
+  "backfill_emit": false,
+  "detail_retry_batch": 10,
+  "summon_timeout_seconds": 60,
+  "summon_cmd": ["/usr/local/bin/jobs-ingress-summon"],
+  "alert_cmd": [],
+  "sources": [
+    {
+      "id": "rbc",
+      "type": "rbc",
+      "options": {
+        "base_url": "https://jobs.rbc.com",
+        "slices": [
+          {"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}},
+          {"name": "keywords-example", "keywords": "analyst"}
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+# jobs-ingress
+
+Watch configured job sources through small Go adapters, dedup postings by
+source-qualified identity (`<source>:<external-id>`), enrich from detail pages,
+and deliver one JSON event per new posting atomically to a spool inbox before
+invoking a configured summon hook. RBC is the first adapter; the daemon itself
+is provider-neutral. Contracts are authoritative in `docs/SPEC.md`.
+
+## Commands
+
+Run `just` or `just help` for the list. Recipes delegate to the Go toolchain and
+the daemon binary; state and inbox paths always come from the config file.
+
+| Command | Purpose |
+| --- | --- |
+| `just help` | Show the recipe list |
+| `just build` | Build `bin/jobs-ingress` |
+| `just test [pkgs...]` | Run Go tests (default all packages, offline) |
+| `just check` | Verify justfile/docs interface, shell scripts, gofmt, build, vet and tests |
+| `just run <config>` | Run the daemon loop in the foreground |
+| `just run once <config>` | Run one cycle and exit (full pass first while backfill is pending) |
+| `just run full <config>` | Force one full pass and exit (`--once --full`) |
+| `just clean` | Remove `bin/` |
+
+Formatting and vetting are folded into `just check`; apply formatting with
+`go fmt ./...`.
+
+## Quick start
+
+```sh
+just check
+just build
+cp config.example.json config.json   # edit state_dir/inbox_dir to writable paths
+just run once config.json
+```
+
+`config.example.json` targets `/var/lib/jobs-ingress`; for a non-root local run,
+point `state_dir` and `inbox_dir` at a writable directory. The daemon writes
+only inside those two directories. Add more providers under `sources` with
+registered adapter types (`rbc` today).
+
+## Development
+
+Unit tests use `testdata/` fixtures and `httptest` only; they make zero live
+network calls. Live acceptance against a provider is explicit and never part of
+`just check` or unit tests (no live jobs.rbc.com acceptance is part of i002).
+
+Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md` and
+iteration notes in `docs/`.

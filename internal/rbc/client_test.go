@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"rbcjobs/internal/config"
+	"jobsingress/internal/source"
 )
 
 func fixture(t *testing.T, name string) []byte {
@@ -26,20 +26,12 @@ func fixture(t *testing.T, name string) []byte {
 	return data
 }
 
-func testConfig(baseURL string) config.Config {
-	return config.Config{
-		StateDir:              "/tmp/rbc-test-state",
-		InboxDir:              "/tmp/rbc-test-inbox",
-		BaseURL:               baseURL,
+func testHTTPSettings() source.HTTPSettings {
+	return source.HTTPSettings{
 		UserAgent:             "TestBrowser/1.0",
-		FastIntervalSeconds:   45,
-		FullIntervalSeconds:   3600,
 		RequestTimeoutSeconds: 5,
 		MaxRetries:            2,
 		DetailMinIntervalMS:   0,
-		DetailRetryBatch:      10,
-		SummonTimeoutSeconds:  5,
-		SummonCmd:             []string{"/bin/true"},
 	}
 }
 
@@ -63,8 +55,8 @@ func TestWidgetsRequestHeadersBodyAndParse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := testConfig(srv.URL)
-	c := NewClient(cfg, nil)
+	settings := testHTTPSettings()
+	c := NewClient(srv.URL, settings)
 	total, jobs, err := c.WidgetsPage(context.Background(), WidgetsQuery{
 		Keywords:       "advisor",
 		SelectedFields: map[string][]string{"city": {"OTTAWA", "GATINEAU"}},
@@ -74,7 +66,7 @@ func TestWidgetsRequestHeadersBodyAndParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotUA != cfg.UserAgent {
+	if gotUA != settings.UserAgent {
 		t.Errorf("UA = %q", gotUA)
 	}
 	if gotCT != "application/json" {
@@ -153,9 +145,9 @@ func TestWidgetsRetries(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			cfg := testConfig(srv.URL)
-			cfg.MaxRetries = tc.maxRetries
-			c := NewClient(cfg, nil)
+			settings := testHTTPSettings()
+			settings.MaxRetries = tc.maxRetries
+			c := NewClient(srv.URL, settings)
 			_, _, err := c.WidgetsPage(context.Background(), WidgetsQuery{Size: 10})
 			if tc.wantErr && err == nil {
 				t.Fatalf("expected error")
@@ -182,9 +174,9 @@ func TestWidgetsBadResponse(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(body))
 		}))
-		cfg := testConfig(srv.URL)
-		cfg.MaxRetries = 0
-		c := NewClient(cfg, nil)
+		settings := testHTTPSettings()
+		settings.MaxRetries = 0
+		c := NewClient(srv.URL, settings)
 		_, _, err := c.WidgetsPage(context.Background(), WidgetsQuery{Size: 10})
 		srv.Close()
 		if !errors.Is(err, ErrBadResponse) {
@@ -201,7 +193,7 @@ func TestTotalHitsRequest(t *testing.T) {
 		w.Write(fixture(t, "widgets_refine.json"))
 	}))
 	defer srv.Close()
-	c := NewClient(testConfig(srv.URL), nil)
+	c := NewClient(srv.URL, testHTTPSettings())
 	total, err := c.TotalHits(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +234,7 @@ func TestSitemapIndexAndLocs(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := NewClient(testConfig(srv.URL), nil)
+	c := NewClient(srv.URL, testHTTPSettings())
 	locs, err := c.SitemapIndex(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -308,9 +300,9 @@ func TestDetailBodyLimit(t *testing.T) {
 		w.Write(bytes.Repeat([]byte("a"), detailBodyCap+1))
 	}))
 	defer srv.Close()
-	cfg := testConfig(srv.URL)
-	cfg.MaxRetries = 0
-	c := NewClient(cfg, nil)
+	settings := testHTTPSettings()
+	settings.MaxRetries = 0
+	c := NewClient(srv.URL, settings)
 	if _, err := c.Detail(context.Background(), "R-0000195394", "Director-Transaction-Services"); err == nil {
 		t.Fatal("expected body limit error")
 	}
@@ -332,9 +324,9 @@ func TestDetailThrottleAndHeaders(t *testing.T) {
 		w.Write(fixture(t, "detail.html"))
 	}))
 	defer srv.Close()
-	cfg := testConfig(srv.URL)
-	cfg.DetailMinIntervalMS = 30
-	c := NewClient(cfg, nil)
+	settings := testHTTPSettings()
+	settings.DetailMinIntervalMS = 30
+	c := NewClient(srv.URL, settings)
 	for range 2 {
 		if _, err := c.Detail(context.Background(), "R-0000195394", "Director-Transaction-Services"); err != nil {
 			t.Fatal(err)

@@ -7,34 +7,36 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 )
 
-// Slice is a configured widgets priority slice.
-type Slice struct {
-	Name           string              `json:"name"`
-	Keywords       string              `json:"keywords"`
-	SelectedFields map[string][]string `json:"selected_fields"`
+var sourceIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// SourceConfig selects one configured source adapter instance.
+type SourceConfig struct {
+	ID      string          `json:"id"`
+	Type    string          `json:"type"`
+	Options json.RawMessage `json:"options"`
 }
 
 // Config is the daemon configuration loaded from JSON. Unknown fields are
 // rejected.
 type Config struct {
-	StateDir              string   `json:"state_dir"`
-	InboxDir              string   `json:"inbox_dir"`
-	BaseURL               string   `json:"base_url"`
-	UserAgent             string   `json:"user_agent"`
-	FastIntervalSeconds   int      `json:"fast_interval_seconds"`
-	FullIntervalSeconds   int      `json:"full_interval_seconds"`
-	RequestTimeoutSeconds int      `json:"request_timeout_seconds"`
-	MaxRetries            int      `json:"max_retries"`
-	DetailMinIntervalMS   int      `json:"detail_min_interval_ms"`
-	BackfillEmit          bool     `json:"backfill_emit"`
-	DetailRetryBatch      int      `json:"detail_retry_batch"`
-	SummonTimeoutSeconds  int      `json:"summon_timeout_seconds"`
-	SummonCmd             []string `json:"summon_cmd"`
-	AlertCmd              []string `json:"alert_cmd"`
-	Slices                []Slice  `json:"slices"`
+	StateDir              string         `json:"state_dir"`
+	InboxDir              string         `json:"inbox_dir"`
+	UserAgent             string         `json:"user_agent"`
+	FastIntervalSeconds   int            `json:"fast_interval_seconds"`
+	FullIntervalSeconds   int            `json:"full_interval_seconds"`
+	RequestTimeoutSeconds int            `json:"request_timeout_seconds"`
+	MaxRetries            int            `json:"max_retries"`
+	DetailMinIntervalMS   int            `json:"detail_min_interval_ms"`
+	BackfillEmit          bool           `json:"backfill_emit"`
+	DetailRetryBatch      int            `json:"detail_retry_batch"`
+	SummonTimeoutSeconds  int            `json:"summon_timeout_seconds"`
+	SummonCmd             []string       `json:"summon_cmd"`
+	AlertCmd              []string       `json:"alert_cmd"`
+	Sources               []SourceConfig `json:"sources"`
 }
 
 // Load reads and validates a JSON config file.
@@ -70,12 +72,6 @@ func (cfg Config) Validate() error {
 	if cfg.InboxDir == "" {
 		return errors.New("config: inbox_dir must be non-empty")
 	}
-	if cfg.BaseURL == "" {
-		return errors.New("config: base_url must be non-empty")
-	}
-	if strings.HasSuffix(cfg.BaseURL, "/") {
-		return errors.New("config: base_url must not have a trailing slash")
-	}
 	if cfg.UserAgent == "" {
 		return errors.New("config: user_agent must be non-empty")
 	}
@@ -106,25 +102,28 @@ func (cfg Config) Validate() error {
 	if len(cfg.AlertCmd) > 0 && cfg.AlertCmd[0] == "" {
 		return errors.New("config: alert_cmd argv[0] must be non-empty")
 	}
-	names := make(map[string]struct{}, len(cfg.Slices))
-	for i, sl := range cfg.Slices {
-		if strings.TrimSpace(sl.Name) == "" {
-			return fmt.Errorf("config: slices[%d].name must be non-empty", i)
+	if len(cfg.Sources) == 0 {
+		return errors.New("config: sources must contain at least one source")
+	}
+	ids := make(map[string]struct{}, len(cfg.Sources))
+	for i, sc := range cfg.Sources {
+		if !sourceIDRE.MatchString(sc.ID) {
+			return fmt.Errorf("config: sources[%d].id must match ^[a-z0-9][a-z0-9_-]*$", i)
 		}
-		if _, dup := names[sl.Name]; dup {
-			return fmt.Errorf("config: duplicate slice name %q", sl.Name)
+		if _, dup := ids[sc.ID]; dup {
+			return fmt.Errorf("config: duplicate source id %q", sc.ID)
 		}
-		names[sl.Name] = struct{}{}
-		hasKeywords := strings.TrimSpace(sl.Keywords) != ""
-		hasFields := false
-		for k, vals := range sl.SelectedFields {
-			if strings.TrimSpace(k) != "" && len(vals) > 0 {
-				hasFields = true
-				break
-			}
+		ids[sc.ID] = struct{}{}
+		if strings.TrimSpace(sc.Type) == "" {
+			return fmt.Errorf("config: sources[%d].type must be non-empty", i)
 		}
-		if !hasKeywords && !hasFields {
-			return fmt.Errorf("config: slice %q requires non-empty keywords or selected_fields", sl.Name)
+		raw := bytes.TrimSpace(sc.Options)
+		if len(raw) == 0 {
+			return fmt.Errorf("config: sources[%d].options must be a non-null JSON object", i)
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+			return fmt.Errorf("config: sources[%d].options must be a non-null JSON object", i)
 		}
 	}
 	return nil

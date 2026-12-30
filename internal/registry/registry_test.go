@@ -1,0 +1,90 @@
+package registry
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"jobsingress/internal/config"
+)
+
+func baseConfig(sources ...config.SourceConfig) config.Config {
+	return config.Config{
+		StateDir:              "/tmp/jobs-ingress-state",
+		InboxDir:              "/tmp/jobs-ingress-inbox",
+		UserAgent:             "TestAgent/1.0",
+		FastIntervalSeconds:   45,
+		FullIntervalSeconds:   3600,
+		RequestTimeoutSeconds: 20,
+		MaxRetries:            3,
+		DetailMinIntervalMS:   1000,
+		DetailRetryBatch:      10,
+		SummonTimeoutSeconds:  60,
+		SummonCmd:             []string{"/bin/true"},
+		Sources:               sources,
+	}
+}
+
+func rbcSource(t *testing.T, options string) config.SourceConfig {
+	t.Helper()
+	if !json.Valid([]byte(options)) {
+		t.Fatalf("test options are invalid JSON: %s", options)
+	}
+	return config.SourceConfig{ID: "rbc", Type: "rbc", Options: json.RawMessage(options)}
+}
+
+func TestBuildValidRBC(t *testing.T) {
+	src := rbcSource(t, `{"base_url":"https://jobs.rbc.com","slices":[{"name":"ottawa","selected_fields":{"city":["OTTAWA"]}}]}`)
+	providers, err := Build(baseConfig(src))
+	if err != nil {
+		t.Fatalf("Build valid rbc source: %v", err)
+	}
+	if len(providers) != 1 {
+		t.Fatalf("providers = %d, want 1", len(providers))
+	}
+	if p, ok := providers["rbc"]; !ok || p == nil {
+		t.Fatalf("missing rbc provider: %v", providers)
+	}
+}
+
+func TestBuildUnknownType(t *testing.T) {
+	src := config.SourceConfig{ID: "bad", Type: "unknown", Options: json.RawMessage(`{}`)}
+	_, err := Build(baseConfig(src))
+	if err == nil {
+		t.Fatal("expected unknown source type error")
+	}
+	want := `source "bad": unknown source type "unknown"`
+	if err.Error() != want {
+		t.Fatalf("error = %q, want %q", err.Error(), want)
+	}
+}
+
+func TestBuildMalformedRBCOptions(t *testing.T) {
+	cases := []struct {
+		name    string
+		options string
+		wantSub string
+	}{
+		{"unknown field", `{"base_url":"https://jobs.rbc.com","mystery":1}`, "unknown field"},
+		{"empty base_url", `{"base_url":"","slices":[]}`, "base_url"},
+		{"trailing slash", `{"base_url":"https://jobs.rbc.com/","slices":[]}`, "trailing slash"},
+		{"duplicate slice", `{"base_url":"https://jobs.rbc.com","slices":[{"name":"a","keywords":"x"},{"name":"a","keywords":"y"}]}`, "duplicate slice"},
+		{"empty slice name", `{"base_url":"https://jobs.rbc.com","slices":[{"name":"","keywords":"x"}]}`, "name"},
+		{"slice no selector", `{"base_url":"https://jobs.rbc.com","slices":[{"name":"a","keywords":""}]}`, "requires"},
+		{"slice empty selected fields", `{"base_url":"https://jobs.rbc.com","slices":[{"name":"a","selected_fields":{"city":[]}}]}`, "requires"},
+		{"trailing json", `{"base_url":"https://jobs.rbc.com","slices":[]} {}`, "trailing"},
+		{"null options", `null`, "base_url"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := config.SourceConfig{ID: "rbc", Type: "rbc", Options: json.RawMessage(tc.options)}
+			_, err := Build(baseConfig(src))
+			if err == nil {
+				t.Fatalf("expected error for %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), `source "rbc"`) || !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("error = %q, want source prefix and %q", err, tc.wantSub)
+			}
+		})
+	}
+}
