@@ -1,12 +1,16 @@
 # jobs-ingress
 
-<iframe src="docs/daemon-architecture.html" title="jobs-ingress daemon architecture diagram" width="100%" height="760"></iframe>
-
 Watch configured job sources through small Go adapters, dedup postings by
 source-qualified identity (`<source>:<external-id>`), enrich from detail pages,
 and deliver one JSON event per new posting atomically to a spool inbox before
 invoking a configured summon hook. RBC is the first adapter; the daemon itself
 is provider-neutral. Contracts are authoritative in `docs/SPEC.md`.
+
+## Architecture
+
+[![Animated preview of the jobs-ingress architecture](docs/architecture.gif)](docs/daemon-architecture.html)
+
+**[View the standalone HTML/SVG diagram](docs/daemon-architecture.html)** — open `docs/daemon-architecture.html` locally in a browser for the original SVG animations and the pause/play control.
 
 ## Commands
 
