@@ -33,16 +33,16 @@ func TestCanonicalURL(t *testing.T) {
 }
 
 func TestClosesAt(t *testing.T) {
-	if got := closesAt("2027-02-22"); got == nil || *got != "2027-02-22T00:00:00.000+0000" {
+	if got := closesAt("2027-02-22"); got == nil || *got != "2027-02-22T00:00:00Z" {
 		t.Fatalf("closesAt date = %v", got)
 	}
 	if got := closesAt(""); got != nil {
 		t.Fatalf("closesAt empty = %v, want nil", *got)
 	}
-	if got := closesAt("2026-12-29T00:00:00.000+0000"); got == nil || *got != "2026-12-29T00:00:00.000+0000" {
+	if got := closesAt("2026-12-29T00:00:00.000+0000"); got == nil || *got != "2026-12-29T00:00:00Z" {
 		t.Fatalf("closesAt timestamp = %v", got)
 	}
-	if got := closesAt("2026-12-29"); got == nil || *got != "2026-12-29T00:00:00.000+0000" {
+	if got := closesAt("2026-12-29"); got == nil || *got != "2026-12-29T00:00:00Z" {
 		t.Fatalf("closesAt date2 = %v", got)
 	}
 	if got := closesAt("not-a-date"); got != nil {
@@ -53,21 +53,27 @@ func TestClosesAt(t *testing.T) {
 	}
 }
 
-func TestIsRepost(t *testing.T) {
-	if isRepost(nil) || isRepost([]string{}) || isRepost([]string{""}) {
-		t.Fatal("empty track should not be repost")
+func TestParseLocations(t *testing.T) {
+	locs := parseLocations("TORONTO, Ontario, Canada; OTTAWA, Ontario, Canada")
+	if len(locs) != 2 {
+		t.Fatalf("locations = %+v", locs)
 	}
-	if isRepost([]string{"2026-09-09T00:00:00.000Z"}) {
-		t.Fatal("single date should not be repost")
+	if locs[0].Label == nil || *locs[0].Label != "TORONTO, Ontario, Canada" ||
+		locs[0].City == nil || *locs[0].City != "Toronto" ||
+		locs[0].Region == nil || *locs[0].Region != "Ontario" ||
+		locs[0].Country == nil || *locs[0].Country != "Canada" {
+		t.Fatalf("location[0] = %+v", locs[0])
 	}
-	if isRepost([]string{"2026-09-09T00:00:00.000Z", "2026-09-09T00:00:00.000Z"}) {
-		t.Fatal("duplicate dates should not be repost")
+	if locs[1].City == nil || *locs[1].City != "Ottawa" {
+		t.Fatalf("location[1] = %+v", locs[1])
 	}
-	if !isRepost([]string{"2026-09-09T00:00:00.000Z", "2026-11-24T00:00:00.000Z"}) {
-		t.Fatal("two dates should be repost")
+	if got := parseLocations(""); len(got) != 0 || got == nil {
+		t.Fatalf("empty locations = %#v, want non-nil empty", got)
 	}
-	if !isRepost([]string{"2026-09-09", "2026-11-24", "2026-12-01"}) {
-		t.Fatal("three dates should be repost")
+	got := parseLocations("Remote")
+	if len(got) != 1 || got[0].Label == nil || *got[0].Label != "Remote" ||
+		got[0].City != nil || got[0].Region != nil || got[0].Country != nil {
+		t.Fatalf("single-part location = %+v", got)
 	}
 }
 

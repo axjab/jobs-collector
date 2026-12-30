@@ -339,19 +339,21 @@ func itemSlug(rawURL string) string {
 
 // Posting builds the local fallback posting for an item without detail data.
 func (p *Provider) Posting(item source.Item) event.Posting {
-	var postedAt *string
-	if item.PostedAt != "" {
-		v := item.PostedAt
-		postedAt = &v
-	}
 	slug := itemSlug(item.URL)
+	url := canonicalURL(p.baseURL, item.ExternalID, slug)
+	var title *string
+	if item.Title != "" {
+		title = new(item.Title)
+	}
 	return event.Posting{
-		ID:       item.ID,
-		URL:      canonicalURL(p.baseURL, item.ExternalID, slug),
-		Company:  "RBC",
-		Title:    item.Title,
-		Location: item.Location,
-		PostedAt: postedAt,
+		ID:           item.ID,
+		URL:          url,
+		CanonicalURL: new(url),
+		Company:      new("RBC"),
+		Title:        title,
+		Locations:    parseLocations(item.Location),
+		PostedAt:     event.NormalizeTimestamp(item.PostedAt),
+		Extra:        map[string]any{},
 	}
 }
 
@@ -377,11 +379,7 @@ func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Posting,
 	if postedAt == "" {
 		postedAt = item.PostedAt
 	}
-	var postedPtr *string
-	if postedAt != "" {
-		v := postedAt
-		postedPtr = &v
-	}
+	postedPtr := event.NormalizeTimestamp(postedAt)
 	urlSlug := slug
 	if dj.Title != "" {
 		urlSlug = slugify(dj.Title)
@@ -389,15 +387,24 @@ func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Posting,
 	if urlSlug == "" {
 		urlSlug = "job"
 	}
+	url := canonicalURL(p.baseURL, item.ExternalID, urlSlug)
+	var titlePtr *string
+	if title != "" {
+		titlePtr = new(title)
+	}
 	return event.Posting{
 		ID:              item.ID,
-		URL:             canonicalURL(p.baseURL, item.ExternalID, urlSlug),
-		Company:         "RBC",
-		Title:           title,
-		Location:        location,
+		URL:             url,
+		CanonicalURL:    new(url),
+		ApplyURL:        nil,
+		Company:         new("RBC"),
+		Title:           titlePtr,
+		Locations:       parseLocations(location),
+		WorkMode:        nil,
 		PostedAt:        postedPtr,
 		ClosesAt:        closesAt(dj.PostingEndDate),
 		DescriptionText: descriptionText(dj.Description),
-		IsRepost:        isRepost(dj.PostedDateTrack),
+		Extra:           map[string]any{},
+		DetailComplete:  true,
 	}, nil
 }

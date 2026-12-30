@@ -4,6 +4,9 @@ import (
 	"html"
 	"regexp"
 	"strings"
+	"unicode"
+
+	"jobsingress/internal/event"
 )
 
 var slugRunRE = regexp.MustCompile(`[^A-Za-z0-9]+`)
@@ -28,45 +31,64 @@ func canonicalURL(baseURL, reqID, slug string) string {
 	return baseURL + "/ca/en/job/" + reqID + "/" + slug
 }
 
-var (
-	dateOnlyRE = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-	isoTSRE    = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$`)
-)
-
-// closesAt normalizes postingEndDate: date-only values become midnight UTC in
-// RBC's timestamp format, ISO timestamps with timezone are copied verbatim,
-// anything else (including empty) yields nil.
+// closesAt normalizes RBC's postingEndDate to RFC 3339 UTC. Date-only values
+// become midnight UTC; invalid or empty values yield nil.
 func closesAt(postingEndDate string) *string {
-	if postingEndDate == "" {
-		return nil
-	}
-	if dateOnlyRE.MatchString(postingEndDate) {
-		v := postingEndDate + "T00:00:00.000+0000"
-		return &v
-	}
-	if isoTSRE.MatchString(postingEndDate) {
-		v := postingEndDate
-		return &v
-	}
-	return nil
+	return event.NormalizeTimestamp(postingEndDate)
 }
 
-// isRepost reports whether postedDateTrack contains more than one distinct
-// non-empty entry.
-func isRepost(track []string) bool {
-	seen := make(map[string]struct{}, len(track))
-	for _, entry := range track {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			// Skip empty strings.
+// parseLocations converts RBC display locations into structured locations.
+// Multiple source locations may be separated by semicolons or newlines. A
+// three-part "City, Region, Country" display is parsed into subfields; other
+// shapes retain the display label with null subfields.
+func parseLocations(raw string) []event.Location {
+	out := []event.Location{}
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ';' || r == '\n' || r == '\r'
+	}) {
+		label := strings.TrimSpace(part)
+		if label == "" {
 			continue
 		}
-		seen[entry] = struct{}{}
-		if len(seen) > 1 {
-			return true
+		loc := event.Location{Label: new(label)}
+		pieces := strings.Split(label, ",")
+		if len(pieces) == 3 {
+			if city := normalizeLocationPart(strings.TrimSpace(pieces[0])); city != "" {
+				loc.City = new(city)
+			}
+			if region := normalizeLocationPart(strings.TrimSpace(pieces[1])); region != "" {
+				loc.Region = new(region)
+			}
+			if country := normalizeLocationPart(strings.TrimSpace(pieces[2])); country != "" {
+				loc.Country = new(country)
+			}
 		}
+		out = append(out, loc)
 	}
-	return false
+	return out
+}
+
+func normalizeLocationPart(s string) string {
+	if s == "" || s != strings.ToUpper(s) {
+		return s
+	}
+	lower := strings.ToLower(s)
+	var b strings.Builder
+	capNext := true
+	for _, r := range lower {
+		if unicode.IsLetter(r) {
+			if capNext {
+				b.WriteRune(unicode.ToUpper(r))
+				capNext = false
+			} else {
+				b.WriteRune(r)
+			}
+			continue
+		}
+		b.WriteRune(r)
+		capNext = r == ' ' || r == '-' || r == '.'
+	}
+	return b.String()
 }
 
 var (
@@ -104,5 +126,5 @@ func descriptionText(raw string) *string {
 	if result == "" {
 		return nil
 	}
-	return &result
+	return new(result)
 }

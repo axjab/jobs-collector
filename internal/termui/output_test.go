@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	fastPassLine     = `{"ts":"2026-12-30T13:40:33.415Z","level":"info","event":"fast_pass","message":"fast pass completed","new":0,"pages":3,"slices":2,"source":"rbc"}`
-	fastPassHuman    = "2026-12-30 13:40:33.415Z  INFO   fast pass completed · new=0 · pages=3 · slices=2 · source=rbc"
-	summonFailedLine = `{"ts":"2026-12-30T13:41:17.155Z","level":"warn","event":"summon_failed","message":"summon command failed","attempts":1,"event_id":"00000000-0000-4000-8000-000000000001","posting_id":"rbc:R-0000187978"}`
-	summonFailedText = "2026-12-30 13:41:17.155Z  WARN   summon command failed · attempts=1 · event_id=00000000-0000-4000-8000-000000000001 · posting_id=rbc:R-0000187978"
+	fastPassLine   = `{"ts":"2026-12-30T13:40:33.415Z","level":"info","event":"fast_pass","message":"fast pass completed","new":0,"pages":3,"slices":2,"source":"rbc"}`
+	fastPassHuman  = "2026-12-30 13:40:33.415Z  INFO   fast pass completed · new=0 · pages=3 · slices=2 · source=rbc"
+	hookFailedLine = `{"ts":"2026-12-30T13:41:17.155Z","level":"warn","event":"hook_failed","message":"hook delivery failed","attempts":1,"event_id":"00000000-0000-4000-8000-000000000001","posting_id":"rbc:R-0000187978"}`
+	hookFailedText = "2026-12-30 13:41:17.155Z  WARN   hook delivery failed · attempts=1 · event_id=00000000-0000-4000-8000-000000000001 · posting_id=rbc:R-0000187978"
 )
 
 func newTestInteractiveOutput(buf *bytes.Buffer) *Output {
@@ -128,16 +128,16 @@ func TestOutputInlineWritesAndFlushesOnClose(t *testing.T) {
 		out = newTestInteractiveOutput(&buf)
 		_, _ = out.Write([]byte(fastPassLine[:20]))
 		_, _ = out.Write([]byte(fastPassLine[20:] + "\n"))
-		_, _ = out.Write([]byte(summonFailedLine))
+		_, _ = out.Write([]byte(hookFailedLine))
 		out.Close()
 	})
 	visible := visibleText(buf.String())
-	for _, want := range []string{fastPassHuman, summonFailedText} {
+	for _, want := range []string{fastPassHuman, hookFailedText} {
 		if !strings.Contains(visible, want) {
 			t.Fatalf("inline output missing formatted line %q:\n%s", want, visible)
 		}
 	}
-	for _, forbidden := range []string{`"event"`, `"ts"`, `{"ts"`, "fast_pass", "summon_failed"} {
+	for _, forbidden := range []string{`"event"`, `"ts"`, `{"ts"`, "fast_pass", "hook_failed"} {
 		if strings.Contains(visible, forbidden) {
 			t.Fatalf("inline output leaked raw JSON token %q:\n%s", forbidden, visible)
 		}
@@ -201,7 +201,7 @@ func TestOutputStoppedProgramFallsBackToPlain(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	mustComplete(t, "stopped program fallback writes", func() {
-		_, _ = out.Write([]byte(fastPassLine + "\n" + summonFailedLine + "\n"))
+		_, _ = out.Write([]byte(fastPassLine + "\n" + hookFailedLine + "\n"))
 		out.Close()
 	})
 	raw := buf.String()
@@ -214,14 +214,14 @@ func TestOutputStoppedProgramFallsBackToPlain(t *testing.T) {
 	visible := visibleText(raw)
 	warningIdx := strings.Index(visible, "jobs-ingress: terminal UI unavailable:")
 	firstIdx := strings.Index(visible, fastPassHuman)
-	secondIdx := strings.Index(visible, summonFailedText)
+	secondIdx := strings.Index(visible, hookFailedText)
 	if warningIdx < 0 || firstIdx < 0 || secondIdx < 0 {
 		t.Fatalf("fallback output missing content (warning=%d first=%d second=%d):\n%s", warningIdx, firstIdx, secondIdx, visible)
 	}
 	if !(warningIdx < firstIdx && firstIdx < secondIdx) {
 		t.Fatalf("fallback output out of order:\n%s", visible)
 	}
-	for _, forbidden := range []string{`"event"`, `"ts"`, `{"ts"`, "fast_pass", "summon_failed"} {
+	for _, forbidden := range []string{`"event"`, `"ts"`, `{"ts"`, "fast_pass", "hook_failed"} {
 		if strings.Contains(visible, forbidden) {
 			t.Fatalf("fallback output leaked raw JSON token %q:\n%s", forbidden, visible)
 		}

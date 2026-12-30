@@ -10,18 +10,24 @@ import (
 
 func baseConfig(sources ...config.SourceConfig) config.Config {
 	return config.Config{
-		StateDir:              "/tmp/jobs-ingress-state",
-		InboxDir:              "/tmp/jobs-ingress-inbox",
-		UserAgent:             "TestAgent/1.0",
-		FastIntervalSeconds:   45,
-		FullIntervalSeconds:   3600,
-		RequestTimeoutSeconds: 20,
-		MaxRetries:            3,
-		DetailMinIntervalMS:   1000,
-		DetailRetryBatch:      10,
-		SummonTimeoutSeconds:  60,
-		SummonCmd:             []string{"/bin/true"},
-		Sources:               sources,
+		StateDir:                  "/tmp/jobs-ingress-state",
+		InboxDir:                  "/tmp/jobs-ingress-inbox",
+		UserAgent:                 "TestAgent/1.0",
+		FastIntervalSeconds:       45,
+		FullIntervalSeconds:       3600,
+		RequestTimeoutSeconds:     20,
+		MaxRetries:                3,
+		DetailMinIntervalMS:       1000,
+		DeliveryMode:              config.DefaultDeliveryMode,
+		DeliveryMaxAgeSeconds:     config.DefaultDeliveryMaxAgeSeconds,
+		OutboxMaxEvents:           config.DefaultOutboxMaxEvents,
+		OutboxMaxBytes:            config.DefaultOutboxMaxBytes,
+		EventRetentionSeconds:     config.DefaultEventRetentionSeconds,
+		HookTimeoutSeconds:        config.DefaultHookTimeoutSeconds,
+		NatsStream:                config.DefaultNatsStream,
+		NatsSubjectPrefix:         config.DefaultNatsSubjectPrefix,
+		NatsPublishTimeoutSeconds: config.DefaultNatsPublishTimeoutSecs,
+		Sources:                   sources,
 	}
 }
 

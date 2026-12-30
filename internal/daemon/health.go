@@ -12,10 +12,12 @@ import (
 )
 
 type healthTracker struct {
-	now         func() time.Time
-	staleAfter  time.Duration
-	mu          sync.RWMutex
-	lastSuccess time.Time
+	now            func() time.Time
+	staleAfter     time.Duration
+	mu             sync.RWMutex
+	lastSuccess    time.Time
+	degradedReason string
+	delivery       healthDelivery
 }
 
 func newHealthTracker(now func() time.Time, staleAfter time.Duration) *healthTracker {
@@ -28,9 +30,26 @@ func (h *healthTracker) markSuccess() {
 	h.mu.Unlock()
 }
 
+func (h *healthTracker) setSnapshot(d healthDelivery, degradedReason string) {
+	h.mu.Lock()
+	h.delivery = d
+	h.degradedReason = degradedReason
+	h.mu.Unlock()
+}
+
+type healthDelivery struct {
+	Sink            string  `json:"sink"`
+	PendingEvents   int     `json:"pending_events"`
+	PendingBytes    int64   `json:"pending_bytes"`
+	OldestPendingAt *string `json:"oldest_pending_at"`
+	NatsConnected   *bool   `json:"nats_connected,omitempty"`
+}
+
 type healthResponse struct {
-	Status        string  `json:"status"`
-	LastSuccessAt *string `json:"last_success_at"`
+	Status        string          `json:"status"`
+	LastSuccessAt *string         `json:"last_success_at"`
+	Reason        string          `json:"reason,omitempty"`
+	Delivery      *healthDelivery `json:"delivery,omitempty"`
 }
 
 const healthIndexText = "jobs-ingress\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
@@ -56,23 +75,33 @@ func (h *healthTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.RLock()
 	last := h.lastSuccess
+	degraded := h.degradedReason
+	delivery := h.delivery
 	h.mu.RUnlock()
 
 	resp := healthResponse{}
+	if delivery.Sink != "" {
+		resp.Delivery = &delivery
+	}
+	if !last.IsZero() {
+		ts := formatTime(last)
+		resp.LastSuccessAt = &ts
+	}
 	code := http.StatusOK
 	switch {
+	case degraded != "":
+		code = http.StatusServiceUnavailable
+		resp.Status = "degraded"
+		resp.Reason = degraded
 	case last.IsZero():
 		code = http.StatusServiceUnavailable
 		resp.Status = "starting"
 	case h.now().Sub(last) > h.staleAfter:
 		code = http.StatusServiceUnavailable
 		resp.Status = "stale"
-		ts := formatTime(last)
-		resp.LastSuccessAt = &ts
+		resp.Reason = "stale"
 	default:
 		resp.Status = "ok"
-		ts := formatTime(last)
-		resp.LastSuccessAt = &ts
 	}
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(resp)

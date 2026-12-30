@@ -76,7 +76,7 @@ func writeScript(t *testing.T, dir, body string) string {
 	return p
 }
 
-func TestSummonArgsAndWorkdir(t *testing.T) {
+func TestHookArgsAndWorkdir(t *testing.T) {
 	root := t.TempDir()
 	out := filepath.Join(root, "out.txt")
 	t.Setenv("HOOK_OUT", out)
@@ -90,7 +90,7 @@ pwd >> "$HOOK_OUT"
 	if err := os.MkdirAll(stateDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	err := Summon(context.Background(), []string{script}, 5*time.Second, stateDir, "eid-1", "/abs/eid-1.json", "deadbeef")
+	err := Hook(context.Background(), []string{script}, 5*time.Second, stateDir, "eid-1", "/abs/eid-1.json", "deadbeef")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,15 +110,15 @@ pwd >> "$HOOK_OUT"
 	}
 }
 
-func TestSummonFailureAndTimeout(t *testing.T) {
+func TestHookFailureAndTimeout(t *testing.T) {
 	root := t.TempDir()
 	failScript := writeScript(t, root, "exit 3\n")
-	if err := Summon(context.Background(), []string{failScript}, 5*time.Second, root, "e", "p", "s"); err == nil {
+	if err := Hook(context.Background(), []string{failScript}, 5*time.Second, root, "e", "p", "s"); err == nil {
 		t.Fatal("expected error for exit 3")
 	}
 	slowScript := writeScript(t, root, "sleep 5\n")
 	start := time.Now()
-	err := Summon(context.Background(), []string{slowScript}, 100*time.Millisecond, root, "e", "p", "s")
+	err := Hook(context.Background(), []string{slowScript}, 100*time.Millisecond, root, "e", "p", "s")
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("expected timeout error")

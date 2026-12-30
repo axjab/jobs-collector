@@ -1,4 +1,4 @@
-# CHECKLIST — jobs-ingress i002
+# CHECKLIST — jobs-ingress
 
 - [ ] `just check` (`go build ./...`, `go vet ./...`, `go test ./...`) passes
   with fixtures/httptest only (no live network in tests); `just build` produces
@@ -9,10 +9,13 @@
   human lines (`NO_COLOR` disables styling; empty/`dumb` `TERM` and renderer
   failure use plain lines without terminal controls) while non-TTY/redirected
   `stderr` preserves exact JSON records and exit codes.
-- [ ] Event contract verified: fields, types, `source` provider ID,
-  `posting.id` source-qualified, no `req_id`, canonical URL, `closes_at`
-  normalization, `description_text` text, `is_repost`, compact single-line JSON
-  + `\n`.
+- [ ] Event v3 contract verified: fields, types, `source` provider ID,
+  `posting.id` source-qualified, no `req_id`, `canonical_url`, `apply_url`,
+  structured `locations`, `work_mode`, UTC RFC 3339 timestamps, `extra` object,
+  `detail_complete`, no `is_repost`, compact single-line JSON + `\n`.
+- [ ] One immutable event per posting verified: up to 3 detail attempts then one
+  final degraded event (`detail_complete:false`); no later enrichment rewrite;
+  fallback fields null rather than empty strings or fabricated dates.
 - [ ] Identity and dedup verified: `PostingID`/`SplitID` round trips including
   native colons and empty-component rejection; emit-once across slices,
   widgets+sitemap, same native ID on two providers, and reruns; per-provider
@@ -27,16 +30,28 @@
   `widgets_page_cap`, `widgets_bad_response`, `sitemap_index_invalid`,
   `sitemap_fetch_failed` logged with `source` and sent to `alert_cmd` with
   `[<source-id>] ` message prefix.
-- [ ] Delivery verified: atomic `{event_id}.json` write, sha256, summon argv
-  `<event_id> <abs path> <sha256>`, retry with same event_id, pending file
-  reconstruction, enrichment rewrite with same event_id and original
-  `detected_at`; pending delivery survives provider removal from config.
-- [ ] State v2 verified: exact structures, non-nil maps, malformed posting IDs
-  rejected, v1 files rejected as `unsupported state version 1` without rewrite.
+- [ ] Delivery verified: atomic `{event_id}.json` write, sha256, optional hook
+  argv `<event_id> <abs path> <sha256>` with `hook_failed`/`hook_ok` logs and
+  error fields; retry with same event_id; pending file reconstruction; delivery
+  status transitions; expired events log `delivery_expired` and stop retrying.
+- [ ] NATS delivery verified with fake publisher in tests: JetStream publisher
+  ack clears pending, subject `<prefix>.<source>`, `Nats-Msg-Id`/content-type
+  headers, failure retains pending and logs error, recovery retries same event
+  id, single-node file stream behavior documented, credentials redacted.
+- [ ] Outbox/backpressure verified: pending caps (`1000` events / `64 MiB`),
+  outbox-full pauses discovery, retries continue, `outbox_full`/`outbox_resumed`
+  logs, health reports degraded; NATS audit retention cleanup removes only
+  terminal old files and preserves pending files; spool files are not
+  auto-deleted.
+- [ ] State v3 verified: exact structures, non-nil maps, malformed posting IDs
+  rejected, v2 migration preserves seen/meta and converts legacy pending records
+  to `pending_delivery` with sink `hook`, v1/unknown versions rejected without
+  rewrite.
 - [ ] Optional `/health` verified: empty `health_addr` disables it; valid TCP
   host:port syntax accepted and malformed values rejected; GET returns 503
-  starting/stale and 200 ok with JSON headers, 404 unknown path, 405 + Allow GET
-  for other methods, bind failure is fatal, lifecycle logs emitted.
+  starting/stale/degraded and 200 ok with JSON headers, 404 unknown path, 405 +
+  Allow GET for other methods, bind failure is fatal, lifecycle logs emitted,
+  no sensitive content in responses.
 - [ ] Untrusted content treated as data; logs contain no description
   text/secrets; writes confined to `state_dir` and `inbox_dir`.
 - [ ] Malformed adapter config CLI check leaves no state/inbox dirs; v1 state CLI

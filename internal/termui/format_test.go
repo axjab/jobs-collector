@@ -58,7 +58,7 @@ func TestFormatLogLineLevelsAndQuoting(t *testing.T) {
 			},
 			{
 				name: "warn",
-				line: `{"ts":"2026-12-30T13:41:17.155Z","level":"warn","event":"summon_failed","message":"boom","attempts":1,"event_id":"<uuid>","posting_id":"rbc:R-0000187978"}`,
+				line: `{"ts":"2026-12-30T13:41:17.155Z","level":"warn","event":"hook_failed","message":"boom","attempts":1,"event_id":"<uuid>","posting_id":"rbc:R-0000187978"}`,
 				want: "2026-12-30 13:41:17.155Z  WARN   boom · attempts=1 · event_id=<uuid> · posting_id=rbc:R-0000187978",
 			},
 			{

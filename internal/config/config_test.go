@@ -19,9 +19,18 @@ const validConfig = `{
   "max_retries": 3,
   "detail_min_interval_ms": 1000,
   "backfill_emit": false,
-  "detail_retry_batch": 10,
-  "summon_timeout_seconds": 60,
-  "summon_cmd": ["/usr/local/bin/jobs-ingress-summon"],
+  "delivery_mode": "spool",
+  "delivery_max_age_seconds": 86400,
+  "outbox_max_events": 1000,
+  "outbox_max_bytes": 67108864,
+  "event_retention_seconds": 604800,
+  "hook_timeout_seconds": 60,
+  "hook_cmd": [],
+  "nats_url": "",
+  "nats_stream": "JOBS",
+  "nats_subject_prefix": "jobs.posting",
+  "nats_creds_file": "",
+  "nats_publish_timeout_seconds": 5,
   "alert_cmd": [],
   "sources": [
     ` + validSource + `
@@ -53,6 +62,12 @@ func TestLoadValid(t *testing.T) {
 	if cfg.HealthAddr != "" {
 		t.Fatalf("omitted health_addr = %q, want empty", cfg.HealthAddr)
 	}
+	if cfg.DeliveryMode != "spool" || cfg.DeliveryMaxAgeSeconds != 86400 ||
+		cfg.OutboxMaxEvents != 1000 || cfg.OutboxMaxBytes != 67108864 ||
+		cfg.EventRetentionSeconds != 604800 || cfg.HookTimeoutSeconds != 60 ||
+		len(cfg.HookCmd) != 0 {
+		t.Fatalf("unexpected delivery config: %+v", cfg)
+	}
 	for _, addr := range []string{"127.0.0.1:8080", "[::1]:0"} {
 		t.Run("health_addr "+addr, func(t *testing.T) {
 			withAddr := strings.Replace(validConfig, `"alert_cmd": [],`,
@@ -65,6 +80,48 @@ func TestLoadValid(t *testing.T) {
 				t.Fatalf("HealthAddr = %q, want %q", c.HealthAddr, addr)
 			}
 		})
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	minimal := `{
+  "state_dir": "/tmp/s",
+  "inbox_dir": "/tmp/i",
+  "user_agent": "Test/1.0",
+  "fast_interval_seconds": 45,
+  "full_interval_seconds": 3600,
+  "request_timeout_seconds": 20,
+  "max_retries": 0,
+  "detail_min_interval_ms": 0,
+  "backfill_emit": false,
+  "sources": [` + validSource + `]
+}`
+	cfg, err := Load(writeTemp(t, minimal))
+	if err != nil {
+		t.Fatalf("Load minimal: %v", err)
+	}
+	if cfg.DeliveryMode != DefaultDeliveryMode || cfg.DeliveryMaxAgeSeconds != DefaultDeliveryMaxAgeSeconds ||
+		cfg.OutboxMaxEvents != DefaultOutboxMaxEvents || cfg.OutboxMaxBytes != DefaultOutboxMaxBytes ||
+		cfg.EventRetentionSeconds != DefaultEventRetentionSeconds || cfg.HookTimeoutSeconds != DefaultHookTimeoutSeconds ||
+		cfg.NatsStream != DefaultNatsStream || cfg.NatsSubjectPrefix != DefaultNatsSubjectPrefix ||
+		cfg.NatsPublishTimeoutSeconds != DefaultNatsPublishTimeoutSecs {
+		t.Fatalf("defaults not applied: %+v", cfg)
+	}
+}
+
+func TestLoadNatsValid(t *testing.T) {
+	cfg, err := Load(writeTemp(t, strings.Replace(validConfig, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)+""))
+	if err == nil {
+		t.Fatalf("expected missing nats_url error, got %+v", cfg)
+	}
+	nats := strings.Replace(validConfig, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+	nats = strings.Replace(nats, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
+	cfg, err = Load(writeTemp(t, nats))
+	if err != nil {
+		t.Fatalf("Load nats: %v", err)
+	}
+	if cfg.DeliveryMode != "nats" || cfg.NatsURL != "nats://127.0.0.1:4222" {
+		t.Fatalf("unexpected nats config: %+v", cfg)
 	}
 }
 
@@ -90,11 +147,40 @@ func TestLoadRejectsInvalid(t *testing.T) {
 			return strings.Replace(s, `"full_interval_seconds": 3600`, `"full_interval_seconds": 59`, 1)
 		}},
 		{"negative retries", func(s string) string { return strings.Replace(s, `"max_retries": 3`, `"max_retries": -1`, 1) }},
-		{"empty summon_cmd", func(s string) string {
-			return strings.Replace(s, `"summon_cmd": ["/usr/local/bin/jobs-ingress-summon"]`, `"summon_cmd": []`, 1)
+		{"invalid delivery mode", func(s string) string {
+			return strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "kafka"`, 1)
 		}},
-		{"summon timeout zero", func(s string) string {
-			return strings.Replace(s, `"summon_timeout_seconds": 60`, `"summon_timeout_seconds": 0`, 1)
+		{"negative max age", func(s string) string {
+			return strings.Replace(s, `"delivery_max_age_seconds": 86400`, `"delivery_max_age_seconds": -1`, 1)
+		}},
+		{"negative outbox events", func(s string) string {
+			return strings.Replace(s, `"outbox_max_events": 1000`, `"outbox_max_events": -1`, 1)
+		}},
+		{"negative outbox bytes", func(s string) string {
+			return strings.Replace(s, `"outbox_max_bytes": 67108864`, `"outbox_max_bytes": -1`, 1)
+		}},
+		{"negative retention", func(s string) string {
+			return strings.Replace(s, `"event_retention_seconds": 604800`, `"event_retention_seconds": -1`, 1)
+		}},
+		{"negative hook timeout", func(s string) string {
+			return strings.Replace(s, `"hook_timeout_seconds": 60`, `"hook_timeout_seconds": -1`, 1)
+		}},
+		{"empty hook argv0", func(s string) string {
+			return strings.Replace(s, `"hook_cmd": []`, `"hook_cmd": [""]`, 1)
+		}},
+		{"empty alert argv0", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": []`, `"alert_cmd": [""]`, 1)
+		}},
+		{"nats missing url", func(s string) string {
+			return strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+		}},
+		{"nats bad prefix", func(s string) string {
+			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+			s = strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
+			return strings.Replace(s, `"nats_subject_prefix": "jobs.posting"`, `"nats_subject_prefix": "jobs.>"`, 1)
+		}},
+		{"negative nats timeout", func(s string) string {
+			return strings.Replace(s, `"nats_publish_timeout_seconds": 5`, `"nats_publish_timeout_seconds": -1`, 1)
 		}},
 		{"no sources", func(s string) string {
 			return strings.Replace(s, validSource, "", 1)

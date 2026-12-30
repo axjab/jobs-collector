@@ -283,7 +283,6 @@ func TestExtractDetail(t *testing.T) {
 		job.Location != "TORONTO, Ontario, Canada" ||
 		job.PostedAt != "2026-12-01T00:00:00.000+0000" ||
 		job.PostingEndDate != "2027-01-31" ||
-		len(job.PostedDateTrack) != 2 ||
 		!bytes.Contains([]byte(job.Description), []byte("Job Description")) {
 		t.Fatalf("detail = %+v", job)
 	}

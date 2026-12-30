@@ -14,6 +14,19 @@ import (
 )
 
 var sourceIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+var natsPrefixRE = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$`)
+
+const (
+	DefaultDeliveryMode           = "spool"
+	DefaultDeliveryMaxAgeSeconds  = 86400
+	DefaultOutboxMaxEvents        = 1000
+	DefaultOutboxMaxBytes         = int64(64 * 1024 * 1024)
+	DefaultEventRetentionSeconds  = 604800
+	DefaultHookTimeoutSeconds     = 60
+	DefaultNatsStream             = "JOBS"
+	DefaultNatsSubjectPrefix      = "jobs.posting"
+	DefaultNatsPublishTimeoutSecs = 5
+)
 
 // SourceConfig selects one configured source adapter instance.
 type SourceConfig struct {
@@ -25,21 +38,30 @@ type SourceConfig struct {
 // Config is the daemon configuration loaded from JSON. Unknown fields are
 // rejected.
 type Config struct {
-	StateDir              string         `json:"state_dir"`
-	InboxDir              string         `json:"inbox_dir"`
-	UserAgent             string         `json:"user_agent"`
-	FastIntervalSeconds   int            `json:"fast_interval_seconds"`
-	FullIntervalSeconds   int            `json:"full_interval_seconds"`
-	RequestTimeoutSeconds int            `json:"request_timeout_seconds"`
-	MaxRetries            int            `json:"max_retries"`
-	DetailMinIntervalMS   int            `json:"detail_min_interval_ms"`
-	BackfillEmit          bool           `json:"backfill_emit"`
-	DetailRetryBatch      int            `json:"detail_retry_batch"`
-	SummonTimeoutSeconds  int            `json:"summon_timeout_seconds"`
-	SummonCmd             []string       `json:"summon_cmd"`
-	AlertCmd              []string       `json:"alert_cmd"`
-	HealthAddr            string         `json:"health_addr"`
-	Sources               []SourceConfig `json:"sources"`
+	StateDir                  string         `json:"state_dir"`
+	InboxDir                  string         `json:"inbox_dir"`
+	UserAgent                 string         `json:"user_agent"`
+	FastIntervalSeconds       int            `json:"fast_interval_seconds"`
+	FullIntervalSeconds       int            `json:"full_interval_seconds"`
+	RequestTimeoutSeconds     int            `json:"request_timeout_seconds"`
+	MaxRetries                int            `json:"max_retries"`
+	DetailMinIntervalMS       int            `json:"detail_min_interval_ms"`
+	BackfillEmit              bool           `json:"backfill_emit"`
+	DeliveryMode              string         `json:"delivery_mode"`
+	DeliveryMaxAgeSeconds     int            `json:"delivery_max_age_seconds"`
+	OutboxMaxEvents           int            `json:"outbox_max_events"`
+	OutboxMaxBytes            int64          `json:"outbox_max_bytes"`
+	EventRetentionSeconds     int            `json:"event_retention_seconds"`
+	HookTimeoutSeconds        int            `json:"hook_timeout_seconds"`
+	HookCmd                   []string       `json:"hook_cmd"`
+	NatsURL                   string         `json:"nats_url"`
+	NatsStream                string         `json:"nats_stream"`
+	NatsSubjectPrefix         string         `json:"nats_subject_prefix"`
+	NatsCredsFile             string         `json:"nats_creds_file"`
+	NatsPublishTimeoutSeconds int            `json:"nats_publish_timeout_seconds"`
+	AlertCmd                  []string       `json:"alert_cmd"`
+	HealthAddr                string         `json:"health_addr"`
+	Sources                   []SourceConfig `json:"sources"`
 }
 
 // Load reads and validates a JSON config file.
@@ -61,10 +83,41 @@ func Load(path string) (Config, error) {
 		}
 		return cfg, fmt.Errorf("config: %w", err)
 	}
+	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+func (cfg *Config) applyDefaults() {
+	if cfg.DeliveryMode == "" {
+		cfg.DeliveryMode = DefaultDeliveryMode
+	}
+	if cfg.DeliveryMaxAgeSeconds == 0 {
+		cfg.DeliveryMaxAgeSeconds = DefaultDeliveryMaxAgeSeconds
+	}
+	if cfg.OutboxMaxEvents == 0 {
+		cfg.OutboxMaxEvents = DefaultOutboxMaxEvents
+	}
+	if cfg.OutboxMaxBytes == 0 {
+		cfg.OutboxMaxBytes = DefaultOutboxMaxBytes
+	}
+	if cfg.EventRetentionSeconds == 0 {
+		cfg.EventRetentionSeconds = DefaultEventRetentionSeconds
+	}
+	if cfg.HookTimeoutSeconds == 0 {
+		cfg.HookTimeoutSeconds = DefaultHookTimeoutSeconds
+	}
+	if cfg.NatsStream == "" {
+		cfg.NatsStream = DefaultNatsStream
+	}
+	if cfg.NatsSubjectPrefix == "" {
+		cfg.NatsSubjectPrefix = DefaultNatsSubjectPrefix
+	}
+	if cfg.NatsPublishTimeoutSeconds == 0 {
+		cfg.NatsPublishTimeoutSeconds = DefaultNatsPublishTimeoutSecs
+	}
 }
 
 // Validate checks all config constraints.
@@ -93,17 +146,43 @@ func (cfg Config) Validate() error {
 	if cfg.DetailMinIntervalMS < 0 {
 		return errors.New("config: detail_min_interval_ms must be >= 0")
 	}
-	if cfg.DetailRetryBatch < 0 {
-		return errors.New("config: detail_retry_batch must be >= 0")
+	if cfg.DeliveryMode != "spool" && cfg.DeliveryMode != "nats" {
+		return errors.New(`config: delivery_mode must be "spool" or "nats"`)
 	}
-	if cfg.SummonTimeoutSeconds < 1 {
-		return errors.New("config: summon_timeout_seconds must be >= 1")
+	if cfg.DeliveryMaxAgeSeconds < 1 {
+		return errors.New("config: delivery_max_age_seconds must be >= 1")
 	}
-	if len(cfg.SummonCmd) == 0 || cfg.SummonCmd[0] == "" {
-		return errors.New("config: summon_cmd must be a non-empty argv")
+	if cfg.OutboxMaxEvents < 1 {
+		return errors.New("config: outbox_max_events must be >= 1")
+	}
+	if cfg.OutboxMaxBytes < 1 {
+		return errors.New("config: outbox_max_bytes must be >= 1")
+	}
+	if cfg.EventRetentionSeconds < 1 {
+		return errors.New("config: event_retention_seconds must be >= 1")
+	}
+	if cfg.HookTimeoutSeconds < 1 {
+		return errors.New("config: hook_timeout_seconds must be >= 1")
+	}
+	if len(cfg.HookCmd) > 0 && cfg.HookCmd[0] == "" {
+		return errors.New("config: hook_cmd argv[0] must be non-empty")
 	}
 	if len(cfg.AlertCmd) > 0 && cfg.AlertCmd[0] == "" {
 		return errors.New("config: alert_cmd argv[0] must be non-empty")
+	}
+	if cfg.NatsSubjectPrefix == "" || !natsPrefixRE.MatchString(cfg.NatsSubjectPrefix) {
+		return errors.New("config: nats_subject_prefix must be a dot-separated identifier prefix")
+	}
+	if cfg.DeliveryMode == "nats" {
+		if strings.TrimSpace(cfg.NatsURL) == "" {
+			return errors.New("config: nats_url must be non-empty when delivery_mode is nats")
+		}
+		if strings.TrimSpace(cfg.NatsStream) == "" {
+			return errors.New("config: nats_stream must be non-empty")
+		}
+	}
+	if cfg.NatsPublishTimeoutSeconds < 1 {
+		return errors.New("config: nats_publish_timeout_seconds must be >= 1")
 	}
 	if cfg.HealthAddr != "" {
 		_, port, err := net.SplitHostPort(cfg.HealthAddr)

@@ -64,17 +64,24 @@ func testConfig(t *testing.T, baseURL string, slices ...testSlice) config.Config
 		t.Fatal(err)
 	}
 	return config.Config{
-		StateDir:              filepath.Join(root, "state"),
-		InboxDir:              filepath.Join(root, "inbox"),
-		UserAgent:             "TestBrowser/1.0",
-		FastIntervalSeconds:   45,
-		FullIntervalSeconds:   3600,
-		RequestTimeoutSeconds: 5,
-		MaxRetries:            2,
-		DetailMinIntervalMS:   0,
-		DetailRetryBatch:      10,
-		SummonTimeoutSeconds:  5,
-		SummonCmd:             []string{"/bin/true"},
+		StateDir:                  filepath.Join(root, "state"),
+		InboxDir:                  filepath.Join(root, "inbox"),
+		UserAgent:                 "TestBrowser/1.0",
+		FastIntervalSeconds:       45,
+		FullIntervalSeconds:       3600,
+		RequestTimeoutSeconds:     5,
+		MaxRetries:                2,
+		DetailMinIntervalMS:       0,
+		DeliveryMode:              config.DefaultDeliveryMode,
+		DeliveryMaxAgeSeconds:     config.DefaultDeliveryMaxAgeSeconds,
+		OutboxMaxEvents:           config.DefaultOutboxMaxEvents,
+		OutboxMaxBytes:            config.DefaultOutboxMaxBytes,
+		EventRetentionSeconds:     config.DefaultEventRetentionSeconds,
+		HookTimeoutSeconds:        5,
+		HookCmd:                   []string{"/bin/true"},
+		NatsStream:                config.DefaultNatsStream,
+		NatsSubjectPrefix:         config.DefaultNatsSubjectPrefix,
+		NatsPublishTimeoutSeconds: config.DefaultNatsPublishTimeoutSecs,
 		Sources: []config.SourceConfig{{
 			ID:      "rbc",
 			Type:    "rbc",
@@ -101,15 +108,15 @@ func writeScript(t *testing.T, dir, name, body string) string {
 	return p
 }
 
-func makeHookScripts(t *testing.T) (summonScript, alertScript, summonLog, alertLog string) {
+func makeHookScripts(t *testing.T) (hookScript, alertScript, hookLog, alertLog string) {
 	t.Helper()
 	dir := t.TempDir()
-	summonLog = filepath.Join(dir, "summon.log")
+	hookLog = filepath.Join(dir, "hook.log")
 	alertLog = filepath.Join(dir, "alert.log")
-	t.Setenv("SUMMON_LOG", summonLog)
+	t.Setenv("HOOK_LOG", hookLog)
 	t.Setenv("ALERT_LOG", alertLog)
-	summonScript = writeScript(t, dir, "summon.sh",
-		"printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" >> \"$SUMMON_LOG\"\n")
+	hookScript = writeScript(t, dir, "hook.sh",
+		"printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" >> \"$HOOK_LOG\"\n")
 	alertScript = writeScript(t, dir, "alert.sh",
 		"printf '%s\\t%s\\n' \"$1\" \"$2\" >> \"$ALERT_LOG\"\n")
 	return
@@ -130,22 +137,22 @@ func readLines(t *testing.T, path string) []string {
 	return strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 }
 
-type summonCall struct {
+type hookCall struct {
 	EventID string
 	Path    string
 	SHA256  string
 }
 
-func readSummonCalls(t *testing.T, path string) []summonCall {
+func readHookCalls(t *testing.T, path string) []hookCall {
 	t.Helper()
 	lines := readLines(t, path)
-	out := make([]summonCall, 0, len(lines))
+	out := make([]hookCall, 0, len(lines))
 	for _, line := range lines {
 		parts := strings.Split(line, "\t")
 		if len(parts) != 3 {
-			t.Fatalf("bad summon line %q", line)
+			t.Fatalf("bad hook line %q", line)
 		}
-		out = append(out, summonCall{EventID: parts[0], Path: parts[1], SHA256: parts[2]})
+		out = append(out, hookCall{EventID: parts[0], Path: parts[1], SHA256: parts[2]})
 	}
 	return out
 }
@@ -265,11 +272,11 @@ func inboxFiles(t *testing.T, cfg config.Config) []string {
 
 func baselineEntry(postingID, nowStr string) state.SeenEntry {
 	return state.SeenEntry{
-		FirstSeenAt: nowStr,
-		Discovery:   "sitemap",
-		DetailDone:  true,
-		Delivered:   true,
-		LastSeenAt:  nowStr,
+		FirstSeenAt:    nowStr,
+		Discovery:      "sitemap",
+		DetailComplete: true,
+		DeliveryStatus: state.StatusDelivered,
+		LastSeenAt:     nowStr,
 	}
 }
 
@@ -436,8 +443,8 @@ func TestBackfillSeedsBaseline(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	summonScript, alertScript, summonLog, alertLog := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	cfg.AlertCmd = []string{alertScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa-gatineau", SelectedFields: map[string][]string{"city": {"OTTAWA", "GATINEAU"}}})
 
@@ -451,15 +458,15 @@ func TestBackfillSeedsBaseline(t *testing.T) {
 		t.Fatalf("seen count = %d, want 3", len(st.Seen))
 	}
 	for id, e := range st.Seen {
-		if !strings.HasPrefix(id, "rbc:") || e.EventID != "" || e.DetectedAt != "" || e.Discovery != "sitemap" || !e.DetailDone || !e.Delivered || e.FirstSeenAt == "" || e.LastSeenAt == "" {
+		if !strings.HasPrefix(id, "rbc:") || e.EventID != "" || e.DetectedAt != "" || e.Discovery != "sitemap" || !e.DetailComplete || e.DeliveryStatus != state.StatusDelivered || e.FirstSeenAt == "" || e.LastSeenAt == "" {
 			t.Errorf("baseline entry %s = %+v", id, e)
 		}
 	}
 	if files := inboxFiles(t, cfg); len(files) != 0 {
 		t.Fatalf("inbox should be empty, got %v", files)
 	}
-	if calls := readSummonCalls(t, summonLog); len(calls) != 0 {
-		t.Fatalf("summon should not run, got %v", calls)
+	if calls := readHookCalls(t, hookLog); len(calls) != 0 {
+		t.Fatalf("hook should not run, got %v", calls)
 	}
 	if calls := readAlertCalls(t, alertLog); len(calls) != 0 {
 		t.Fatalf("no alerts expected, got %v", calls)
@@ -509,8 +516,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		defer srv.Close()
 
 		cfg := testConfig(t, srv.URL)
-		summonScript, alertScript, summonLog, alertLog := makeHookScripts(t)
-		cfg.SummonCmd = []string{summonScript}
+		hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
+		cfg.HookCmd = []string{hookScript}
 		cfg.AlertCmd = []string{alertScript}
 		setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", SelectedFields: map[string][]string{"city": {"OTTAWA"}}})
 		seedState(t, cfg, nil)
@@ -536,26 +543,28 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		}
 		if e.Posting.ID != "rbc:R-0000195394" ||
 			e.Posting.URL != srv.URL+"/ca/en/job/R-0000195394/Director-Transaction-Services" ||
-			e.Posting.Company != "RBC" ||
-			e.Posting.Title != "Director, Transaction Services" ||
-			e.Posting.Location != "TORONTO, Ontario, Canada" ||
-			e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-01T00:00:00.000+0000" ||
-			e.Posting.ClosesAt == nil || *e.Posting.ClosesAt != "2027-01-31T00:00:00.000+0000" ||
+			e.Posting.CanonicalURL == nil || *e.Posting.CanonicalURL != e.Posting.URL ||
+			e.Posting.Company == nil || *e.Posting.Company != "RBC" ||
+			e.Posting.Title == nil || *e.Posting.Title != "Director, Transaction Services" ||
+			len(e.Posting.Locations) != 1 || e.Posting.Locations[0].Label == nil || *e.Posting.Locations[0].Label != "TORONTO, Ontario, Canada" ||
+			e.Posting.Locations[0].City == nil || *e.Posting.Locations[0].City != "Toronto" ||
+			e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-01T00:00:00Z" ||
+			e.Posting.ClosesAt == nil || *e.Posting.ClosesAt != "2027-01-31T00:00:00Z" ||
 			e.Posting.DescriptionText == nil || *e.Posting.DescriptionText != "Job Description" ||
-			e.Posting.IsRepost {
+			!e.Posting.DetailComplete {
 			t.Fatalf("posting = %+v", e.Posting)
 		}
-		calls := readSummonCalls(t, summonLog)
+		calls := readHookCalls(t, hookLog)
 		if len(calls) != 1 {
-			t.Fatalf("summon calls = %v", calls)
+			t.Fatalf("hook calls = %v", calls)
 		}
 		if calls[0].EventID != e.EventID || calls[0].Path != files[0] || calls[0].SHA256 != sha256Hex(data) {
-			t.Fatalf("summon args = %+v, want event=%s path=%s sha=%s", calls[0], e.EventID, files[0], sha256Hex(data))
+			t.Fatalf("hook args = %+v, want event=%s path=%s sha=%s", calls[0], e.EventID, files[0], sha256Hex(data))
 		}
 		st := readStateFile(t, cfg)
 		se := st.Seen["rbc:R-0000195394"]
-		if se.Discovery != "widgets" || se.EventID != e.EventID || !se.DetailDone || !se.Delivered || len(st.PendingSummon) != 0 {
-			t.Fatalf("state = %+v pending=%v", se, st.PendingSummon)
+		if se.Discovery != "widgets" || se.EventID != e.EventID || !se.DetailComplete || se.DeliveryStatus != state.StatusDelivered || len(st.PendingDelivery) != 0 {
+			t.Fatalf("state = %+v pending=%v", se, st.PendingDelivery)
 		}
 		if findAnomaly(parseLogs(t, logs), "widgets_failed") != nil {
 			t.Fatal("unexpected anomaly")
@@ -566,8 +575,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		if got := len(inboxFiles(t, cfg)); got != 1 {
 			t.Fatalf("inbox after rerun = %d", got)
 		}
-		if got := len(readSummonCalls(t, summonLog)); got != 1 {
-			t.Fatalf("summon after rerun = %d", got)
+		if got := len(readHookCalls(t, hookLog)); got != 1 {
+			t.Fatalf("hook after rerun = %d", got)
 		}
 		if got := len(readAlertCalls(t, alertLog)); got != 0 {
 			t.Fatalf("alerts after rerun = %d", got)
@@ -592,8 +601,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		}))
 		defer srv.Close()
 		cfg := testConfig(t, srv.URL)
-		summonScript, _, summonLog, _ := makeHookScripts(t)
-		cfg.SummonCmd = []string{summonScript}
+		hookScript, _, hookLog, _ := makeHookScripts(t)
+		cfg.HookCmd = []string{hookScript}
 		setSlices(t, &cfg, srv.URL,
 			testSlice{Name: "slice-a", Keywords: "advisor"},
 			testSlice{Name: "slice-b", Keywords: "banking"},
@@ -603,8 +612,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		if got := len(inboxFiles(t, cfg)); got != 1 {
 			t.Fatalf("inbox files = %d, want 1", got)
 		}
-		if got := len(readSummonCalls(t, summonLog)); got != 1 {
-			t.Fatalf("summon calls = %d, want 1", got)
+		if got := len(readHookCalls(t, hookLog)); got != 1 {
+			t.Fatalf("hook calls = %d, want 1", got)
 		}
 		st := readStateFile(t, cfg)
 		if len(st.Seen) != 1 {
@@ -634,8 +643,8 @@ func TestSitemapDiscoversNew(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	summonScript, _, summonLog, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
 		st.Seen["rbc:R-0000187024"] = baselineEntry("R-0000187024", nowStr)
@@ -652,21 +661,22 @@ func TestSitemapDiscoversNew(t *testing.T) {
 	if err := json.Unmarshal(data, &e); err != nil {
 		t.Fatal(err)
 	}
-	if e.Posting.ID != "rbc:R-0000195394" || e.Source != "rbc" || e.Posting.Title != "Director, Transaction Services" ||
-		e.Posting.Location != "TORONTO, Ontario, Canada" ||
-		e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-01T00:00:00.000+0000" ||
-		e.Posting.ClosesAt == nil || *e.Posting.ClosesAt != "2027-01-31T00:00:00.000+0000" ||
+	if e.Posting.ID != "rbc:R-0000195394" || e.Source != "rbc" ||
+		e.Posting.Title == nil || *e.Posting.Title != "Director, Transaction Services" ||
+		len(e.Posting.Locations) != 1 || e.Posting.Locations[0].Label == nil || *e.Posting.Locations[0].Label != "TORONTO, Ontario, Canada" ||
+		e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-01T00:00:00Z" ||
+		e.Posting.ClosesAt == nil || *e.Posting.ClosesAt != "2027-01-31T00:00:00Z" ||
 		e.Posting.DescriptionText == nil || *e.Posting.DescriptionText != "Job Description\nLine one\nLine & two" ||
-		!e.Posting.IsRepost {
+		!e.Posting.DetailComplete {
 		t.Fatalf("posting = %+v", e.Posting)
 	}
 	st := readStateFile(t, cfg)
 	se := st.Seen["rbc:R-0000195394"]
-	if se.Discovery != "sitemap" || se.EventID != e.EventID || !se.DetailDone || !se.Delivered {
+	if se.Discovery != "sitemap" || se.EventID != e.EventID || !se.DetailComplete || se.DeliveryStatus != state.StatusDelivered {
 		t.Fatalf("state entry = %+v", se)
 	}
-	if len(readSummonCalls(t, summonLog)) != 1 {
-		t.Fatalf("summon calls = %v", readSummonCalls(t, summonLog))
+	if len(readHookCalls(t, hookLog)) != 1 {
+		t.Fatalf("hook calls = %v", readHookCalls(t, hookLog))
 	}
 
 	clock.Advance(time.Hour)
@@ -674,8 +684,8 @@ func TestSitemapDiscoversNew(t *testing.T) {
 	if got := len(inboxFiles(t, cfg)); got != 1 {
 		t.Fatalf("inbox after rerun = %d", got)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 1 {
-		t.Fatalf("summon after rerun = %d", got)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("hook after rerun = %d", got)
 	}
 }
 
@@ -700,8 +710,8 @@ func TestCountMismatchAlert(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	summonScript, alertScript, summonLog, alertLog := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	cfg.AlertCmd = []string{alertScript}
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
@@ -738,8 +748,8 @@ func TestCountMismatchAlert(t *testing.T) {
 	if got := len(inboxFiles(t, cfg)); got != 1 {
 		t.Fatalf("unseen req should still emit, inbox=%d", got)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 1 {
-		t.Fatalf("summon calls = %d", got)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("hook calls = %d", got)
 	}
 }
 
@@ -783,7 +793,7 @@ func TestSitemapFailureAnomaly(t *testing.T) {
 		t.Fatalf("discovered postings should be seeded, seen=%v", st.Seen)
 	}
 	for id, e := range st.Seen {
-		if !strings.HasPrefix(id, "rbc:") || e.EventID != "" || e.Discovery != "sitemap" || !e.DetailDone || !e.Delivered {
+		if !strings.HasPrefix(id, "rbc:") || e.EventID != "" || e.Discovery != "sitemap" || !e.DetailComplete || e.DeliveryStatus != state.StatusDelivered {
 			t.Errorf("seeded entry %s = %+v", id, e)
 		}
 	}
@@ -879,8 +889,8 @@ func TestWidgetsRetryAndFailure(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	summonScript, alertScript, summonLog, alertLog := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	cfg.AlertCmd = []string{alertScript}
 	setSlices(t, &cfg, srv.URL,
 		testSlice{Name: "forbidden-slice", Keywords: "forbidden"},
@@ -917,14 +927,14 @@ func TestWidgetsRetryAndFailure(t *testing.T) {
 	if got := len(inboxFiles(t, cfg)); got != 1 {
 		t.Fatalf("good slice should emit, inbox=%d", got)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 1 {
-		t.Fatalf("summon calls = %d", got)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("hook calls = %d", got)
 	}
 }
 
-func TestDetailFailureEmitsNullAndEnriches(t *testing.T) {
+func TestDetailFailureEmitsFinalDegradedEvent(t *testing.T) {
 	clock := newFakeClock()
-	var detailFixed atomic.Bool
+	var detailRequests atomic.Int32
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -934,12 +944,9 @@ func TestDetailFailureEmitsNullAndEnriches(t *testing.T) {
 				makeWidgetJob("R-0000195394", "Director, Transaction Services", "TORONTO, Ontario, Canada", "2026-12-01T00:00:00.000+0000"),
 			})
 		case strings.HasPrefix(r.URL.Path, "/ca/en/job/"):
-			if !detailFixed.Load() {
-				w.Header().Set("Retry-After", "0")
-				w.WriteHeader(500)
-				return
-			}
-			_, _ = w.Write([]byte(defaultDetailHTML(detailReqID(r.URL.Path))))
+			detailRequests.Add(1)
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(500)
 		default:
 			http.NotFound(w, r)
 		}
@@ -947,8 +954,9 @@ func TestDetailFailureEmitsNullAndEnriches(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	summonScript, _, summonLog, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	cfg.MaxRetries = 0
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
 	seedState(t, cfg, nil)
 
@@ -969,84 +977,53 @@ func TestDetailFailureEmitsNullAndEnriches(t *testing.T) {
 	if oldEvent.Source != "rbc" || oldEvent.Posting.ID != "rbc:R-0000195394" {
 		t.Fatalf("detail failure envelope = %+v", oldEvent)
 	}
-	if oldEvent.Posting.DescriptionText != nil || oldEvent.Posting.ClosesAt != nil || oldEvent.Posting.IsRepost {
-		t.Fatalf("detail failure posting should be null/false: %+v", oldEvent.Posting)
+	if detailRequests.Load() != 3 {
+		t.Fatalf("detail requests = %d, want 3", detailRequests.Load())
 	}
-	if oldEvent.Posting.Title != "Director, Transaction Services" ||
-		oldEvent.Posting.Location != "TORONTO, Ontario, Canada" ||
-		oldEvent.Posting.PostedAt == nil || *oldEvent.Posting.PostedAt != "2026-12-01T00:00:00.000+0000" {
+	if oldEvent.Posting.DescriptionText != nil || oldEvent.Posting.ClosesAt != nil || oldEvent.Posting.DetailComplete {
+		t.Fatalf("detail failure posting should be incomplete with nulls: %+v", oldEvent.Posting)
+	}
+	if oldEvent.Posting.Title == nil || *oldEvent.Posting.Title != "Director, Transaction Services" ||
+		len(oldEvent.Posting.Locations) != 1 || oldEvent.Posting.Locations[0].Label == nil || *oldEvent.Posting.Locations[0].Label != "TORONTO, Ontario, Canada" ||
+		oldEvent.Posting.PostedAt == nil || *oldEvent.Posting.PostedAt != "2026-12-01T00:00:00Z" {
 		t.Fatalf("fallback fields = %+v", oldEvent.Posting)
 	}
-	oldDetectedAt := oldEvent.DetectedAt
 	oldEventID := oldEvent.EventID
 	st := readStateFile(t, cfg)
 	se := st.Seen["rbc:R-0000195394"]
-	if se.EventID != oldEventID || se.DetailDone || !se.Delivered {
+	if se.EventID != oldEventID || se.DetailComplete || se.DeliveryStatus != state.StatusDelivered {
 		t.Fatalf("state after detail failure = %+v", se)
 	}
-	if len(st.PendingSummon) != 0 {
-		t.Fatalf("pending should be empty after summon ok: %v", st.PendingSummon)
+	if len(st.PendingDelivery) != 0 {
+		t.Fatalf("pending should be empty after hook delivery: %v", st.PendingDelivery)
 	}
-	calls := readSummonCalls(t, summonLog)
+	calls := readHookCalls(t, hookLog)
 	if len(calls) != 1 || calls[0].EventID != oldEventID || calls[0].SHA256 != sha256Hex(oldBytes) {
-		t.Fatalf("first summon calls = %v", calls)
+		t.Fatalf("hook calls = %v", calls)
 	}
 
-	detailFixed.Store(true)
 	clock.Advance(time.Second)
 	runCycle(t, cfg, true, false, clock)
 	files = inboxFiles(t, cfg)
 	if len(files) != 1 {
-		t.Fatalf("inbox after enrichment = %v", files)
+		t.Fatalf("inbox after rerun = %v", files)
 	}
-	newBytes, err := os.ReadFile(files[0])
+	thirdBytes, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(oldBytes, newBytes) {
-		t.Fatal("enrichment should rewrite event file with populated fields")
+	if !bytes.Equal(thirdBytes, oldBytes) {
+		t.Fatal("rerun must not rewrite the finalized event")
 	}
-	var newEvent event.Event
-	if err := json.Unmarshal(newBytes, &newEvent); err != nil {
-		t.Fatal(err)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("rerun hook calls = %d, want 1", got)
 	}
-	if newEvent.EventID != oldEventID || newEvent.DetectedAt != oldDetectedAt {
-		t.Fatalf("envelope changed: old=%s/%s new=%s/%s", oldEventID, oldDetectedAt, newEvent.EventID, newEvent.DetectedAt)
-	}
-	if newEvent.Source != "rbc" || newEvent.Posting.ID != "rbc:R-0000195394" {
-		t.Fatalf("enriched identity changed: %+v", newEvent)
-	}
-	if newEvent.Posting.DescriptionText == nil || *newEvent.Posting.DescriptionText != "Job Description\nLine one\nLine & two" ||
-		newEvent.Posting.ClosesAt == nil || *newEvent.Posting.ClosesAt != "2027-01-31T00:00:00.000+0000" ||
-		!newEvent.Posting.IsRepost {
-		t.Fatalf("enriched posting = %+v", newEvent.Posting)
-	}
-	calls = readSummonCalls(t, summonLog)
-	if len(calls) != 2 {
-		t.Fatalf("summon calls = %v", calls)
-	}
-	if calls[1].EventID != oldEventID || calls[1].Path != files[0] ||
-		calls[1].SHA256 != sha256Hex(newBytes) || calls[1].SHA256 == calls[0].SHA256 {
-		t.Fatalf("re-summon args = %+v", calls[1])
-	}
-	st = readStateFile(t, cfg)
-	se = st.Seen["rbc:R-0000195394"]
-	if !se.DetailDone || !se.Delivered || len(st.PendingSummon) != 0 {
-		t.Fatalf("state after enrichment = %+v pending=%v", se, st.PendingSummon)
-	}
-
-	clock.Advance(time.Second)
-	runCycle(t, cfg, true, false, clock)
-	thirdBytes, _ := os.ReadFile(filepath.Join(cfg.InboxDir, oldEventID+".json"))
-	if !bytes.Equal(thirdBytes, newBytes) {
-		t.Fatal("third run should not rewrite event file")
-	}
-	if got := len(readSummonCalls(t, summonLog)); got != 2 {
-		t.Fatalf("third run summon calls = %d, want 2", got)
+	if detailRequests.Load() != 3 {
+		t.Fatalf("rerun retried detail enrichment: requests = %d", detailRequests.Load())
 	}
 }
 
-func TestSummonRetrySameEventID(t *testing.T) {
+func TestHookRetrySameEventID(t *testing.T) {
 	clock := newFakeClock()
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1066,13 +1043,13 @@ func TestSummonRetrySameEventID(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	dir := t.TempDir()
-	summonLog := filepath.Join(dir, "summon.log")
-	t.Setenv("SUMMON_LOG", summonLog)
-	summonScript := writeScript(t, dir, "summon.sh",
-		"printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" >> \"$SUMMON_LOG\"\n"+
-			"c=$(wc -l < \"$SUMMON_LOG\" | tr -d ' ')\n"+
+	hookLog := filepath.Join(dir, "hook.log")
+	t.Setenv("HOOK_LOG", hookLog)
+	hookScript := writeScript(t, dir, "hook.sh",
+		"printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" >> \"$HOOK_LOG\"\n"+
+			"c=$(wc -l < \"$HOOK_LOG\" | tr -d ' ')\n"+
 			"[ \"$c\" -ge 2 ] || exit 1\n")
-	cfg.SummonCmd = []string{summonScript}
+	cfg.HookCmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
 	seedState(t, cfg, nil)
 
@@ -1088,40 +1065,42 @@ func TestSummonRetrySameEventID(t *testing.T) {
 	}
 	inodeBefore := infoBefore.Sys().(*syscall.Stat_t).Ino
 
-	calls := readSummonCalls(t, summonLog)
+	calls := readHookCalls(t, hookLog)
 	if len(calls) != 1 {
-		t.Fatalf("summon calls = %v", calls)
+		t.Fatalf("hook calls = %v", calls)
 	}
 	st := readStateFile(t, cfg)
-	if len(st.PendingSummon) != 1 {
-		t.Fatalf("pending = %v", st.PendingSummon)
+	if len(st.PendingDelivery) != 1 {
+		t.Fatalf("pending = %v", st.PendingDelivery)
 	}
-	var pending state.PendingSummon
-	for _, p := range st.PendingSummon {
+	var pending state.PendingDelivery
+	for _, p := range st.PendingDelivery {
 		pending = p
 	}
-	if pending.PostingID != "rbc:R-0000195394" || pending.Attempts != 1 || pending.NextTryAt != formatTime(clock.Now().Add(30*time.Second)) {
+	if pending.PostingID != "rbc:R-0000195394" || pending.Sink != state.SinkHook || pending.Attempts != 1 ||
+		pending.NextTryAt != formatTime(clock.Now().Add(30*time.Second)) ||
+		pending.ExpiresAt != formatTime(clock.Now().Add(24*time.Hour)) {
 		t.Fatalf("pending after first failure = %+v", pending)
 	}
-	if st.Seen["rbc:R-0000195394"].Delivered {
-		t.Fatal("delivered should be false after summon failure")
+	if st.Seen["rbc:R-0000195394"].DeliveryStatus != state.StatusPending {
+		t.Fatalf("delivery status after hook failure = %q", st.Seen["rbc:R-0000195394"].DeliveryStatus)
 	}
 
 	clock.Advance(29 * time.Second)
 	runCycle(t, cfg, true, false, clock)
-	if got := len(readSummonCalls(t, summonLog)); got != 1 {
-		t.Fatalf("summon retried before backoff: %d", got)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("hook retried before backoff: %d", got)
 	}
 	st = readStateFile(t, cfg)
-	if len(st.PendingSummon) != 1 {
-		t.Fatalf("pending cleared early: %v", st.PendingSummon)
+	if len(st.PendingDelivery) != 1 {
+		t.Fatalf("pending cleared early: %v", st.PendingDelivery)
 	}
 
 	clock.Advance(2 * time.Second)
 	logs := runCycle(t, cfg, true, false, clock)
-	calls = readSummonCalls(t, summonLog)
+	calls = readHookCalls(t, hookLog)
 	if len(calls) != 2 {
-		t.Fatalf("summon calls after retry = %v", calls)
+		t.Fatalf("hook calls after retry = %v", calls)
 	}
 	if calls[1] != calls[0] {
 		t.Fatalf("retry changed args: %+v vs %+v", calls[0], calls[1])
@@ -1134,46 +1113,48 @@ func TestSummonRetrySameEventID(t *testing.T) {
 		t.Fatalf("event file was rewritten on retry (inode %d -> %d)", inodeBefore, inodeAfter)
 	}
 	st = readStateFile(t, cfg)
-	if len(st.PendingSummon) != 0 || !st.Seen["rbc:R-0000195394"].Delivered {
-		t.Fatalf("state after retry = pending=%v seen=%+v", st.PendingSummon, st.Seen["rbc:R-0000195394"])
+	if len(st.PendingDelivery) != 0 || st.Seen["rbc:R-0000195394"].DeliveryStatus != state.StatusDelivered {
+		t.Fatalf("state after retry = pending=%v seen=%+v", st.PendingDelivery, st.Seen["rbc:R-0000195394"])
 	}
 	found := false
 	for _, l := range parseLogs(t, logs) {
-		if l["event"] == "summon_ok" {
+		if l["event"] == "hook_ok" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("missing summon_ok log: %s", logs)
+		t.Fatalf("missing hook_ok log: %s", logs)
 	}
 }
 
 func TestPendingRecreatesMissingFile(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://jobs.rbc.com")
-	summonScript, _, summonLog, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
-	payload := `{"event_id":"` + eventID + `","detected_at":"2026-12-29T21:00:00.000Z","source":"rbc","posting":{"id":"rbc:R-0000195394","url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","company":"RBC","title":"Title","location":"Loc","posted_at":null,"closes_at":null,"description_text":null,"is_repost":false}}` + "\n"
+	payload := `{"event_id":"` + eventID + `","detected_at":"2026-12-29T21:00:00.000Z","source":"rbc","posting":{"id":"rbc:R-0000195394","url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","canonical_url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","apply_url":null,"company":"RBC","title":"Title","locations":[{"label":"Loc","city":null,"region":null,"country":null}],"work_mode":null,"posted_at":null,"closes_at":null,"description_text":null,"extra":{},"detail_complete":true}}` + "\n"
 	sum := sha256Hex([]byte(payload))
 	nowStr := formatTime(clock.Now())
 	eventPath := filepath.Join(cfg.InboxDir, eventID+".json")
 	seedState(t, cfg, func(st *state.State) {
 		st.Seen["rbc:R-0000195394"] = state.SeenEntry{
-			FirstSeenAt: nowStr,
-			DetectedAt:  nowStr,
-			Discovery:   "widgets",
-			EventID:     eventID,
-			DetailDone:  true,
-			Delivered:   false,
-			LastSeenAt:  nowStr,
+			FirstSeenAt:    nowStr,
+			DetectedAt:     nowStr,
+			Discovery:      "widgets",
+			EventID:        eventID,
+			DetailComplete: true,
+			DeliveryStatus: state.StatusPending,
+			LastSeenAt:     nowStr,
 		}
-		st.PendingSummon[eventID] = state.PendingSummon{
+		st.PendingDelivery[eventID] = state.PendingDelivery{
 			PostingID: "rbc:R-0000195394",
 			Path:      eventPath,
 			SHA256:    sum,
+			Sink:      state.SinkHook,
 			Attempts:  0,
 			NextTryAt: nowStr,
+			ExpiresAt: formatTime(clock.Now().Add(24 * time.Hour)),
 			Event:     payload,
 		}
 	})
@@ -1189,13 +1170,13 @@ func TestPendingRecreatesMissingFile(t *testing.T) {
 	if string(data) != payload {
 		t.Fatalf("recreated payload = %q", data)
 	}
-	calls := readSummonCalls(t, summonLog)
+	calls := readHookCalls(t, hookLog)
 	if len(calls) != 1 || calls[0].EventID != eventID || calls[0].Path != eventPath || calls[0].SHA256 != sum {
-		t.Fatalf("summon calls = %v", calls)
+		t.Fatalf("hook calls = %v", calls)
 	}
 	st := readStateFile(t, cfg)
-	if len(st.PendingSummon) != 0 || !st.Seen["rbc:R-0000195394"].Delivered {
-		t.Fatalf("state after recreate = pending=%v seen=%+v", st.PendingSummon, st.Seen["rbc:R-0000195394"])
+	if len(st.PendingDelivery) != 0 || st.Seen["rbc:R-0000195394"].DeliveryStatus != state.StatusDelivered {
+		t.Fatalf("state after recreate = pending=%v seen=%+v", st.PendingDelivery, st.Seen["rbc:R-0000195394"])
 	}
 }
 
@@ -1242,8 +1223,8 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 	cfg := testConfig(t, srv.URL)
 	cfg.StateDir = filepath.Join(root, "state")
 	cfg.InboxDir = filepath.Join(root, "inbox")
-	summonScript, _, _, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, _, _, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
 	seedState(t, cfg, nil)
 
@@ -1297,8 +1278,10 @@ func TestConfigExampleValid(t *testing.T) {
 		t.Fatalf("config.example.json invalid: %v", err)
 	}
 	if cfg.StateDir != "/var/lib/jobs-ingress" || cfg.InboxDir != "/var/lib/jobs-ingress/inbox" ||
-		len(cfg.SummonCmd) == 0 || cfg.SummonCmd[0] != "/usr/local/bin/jobs-ingress-summon" {
-		t.Fatalf("unexpected example paths/commands: %+v", cfg)
+		cfg.DeliveryMode != "spool" || len(cfg.HookCmd) != 0 ||
+		cfg.DeliveryMaxAgeSeconds != 86400 || cfg.OutboxMaxEvents != 1000 ||
+		cfg.OutboxMaxBytes != 67108864 || cfg.EventRetentionSeconds != 604800 {
+		t.Fatalf("unexpected example delivery settings: %+v", cfg)
 	}
 	if len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 		t.Fatalf("unexpected example config sources: %+v", cfg)
@@ -1355,23 +1338,36 @@ func (f *fakeProvider) Full(context.Context) source.Result {
 }
 
 func (f *fakeProvider) Posting(item source.Item) event.Posting {
-	return event.Posting{
-		ID:       "bogus:posting",
-		URL:      "https://example.test/job/" + item.ExternalID,
-		Company:  "ACME",
-		Title:    item.Title,
-		Location: item.Location,
+	p := event.Posting{
+		ID:      "bogus:posting",
+		URL:     "https://example.test/job/" + item.ExternalID,
+		Company: new("ACME"),
+		Extra:   map[string]any{},
 	}
+	if item.Title != "" {
+		p.Title = new(item.Title)
+	}
+	if item.Location != "" {
+		p.Locations = []event.Location{{Label: new(item.Location)}}
+	}
+	return p
 }
 
 func (f *fakeProvider) Enrich(_ context.Context, item source.Item) (event.Posting, error) {
-	return event.Posting{
-		ID:       "bogus:enrich",
-		URL:      item.URL,
-		Company:  "ACME",
-		Title:    item.Title,
-		Location: item.Location,
-	}, nil
+	p := event.Posting{
+		ID:             "bogus:enrich",
+		URL:            item.URL,
+		Company:        new("ACME"),
+		Extra:          map[string]any{},
+		DetailComplete: true,
+	}
+	if item.Title != "" {
+		p.Title = new(item.Title)
+	}
+	if item.Location != "" {
+		p.Locations = []event.Location{{Label: new(item.Location)}}
+	}
+	return p, nil
 }
 
 func fakeSources(ids ...string) []config.SourceConfig {
@@ -1387,8 +1383,8 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha", "beta")
 	cfg.BackfillEmit = true
-	summonScript, _, summonLog, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	alpha := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
 	beta := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
@@ -1401,33 +1397,33 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	got := map[string]string{}
 	for _, e := range events {
 		got[e.Posting.ID] = e.Source
-		if e.Posting.Title != "Role 42" {
-			t.Fatalf("posting title = %q", e.Posting.Title)
+		if e.Posting.Title == nil || *e.Posting.Title != "Role 42" {
+			t.Fatalf("posting title = %v", e.Posting.Title)
 		}
 	}
 	if len(got) != 2 || got["alpha:42"] != "alpha" || got["beta:42"] != "beta" {
 		t.Fatalf("event identities = %v", got)
 	}
 	st := readStateFile(t, cfg)
-	if len(st.Seen) != 2 || len(st.PendingSummon) != 0 {
-		t.Fatalf("state after first cycle = seen:%v pending:%v", st.Seen, st.PendingSummon)
+	if len(st.Seen) != 2 || len(st.PendingDelivery) != 0 {
+		t.Fatalf("state after first cycle = seen:%v pending:%v", st.Seen, st.PendingDelivery)
 	}
 	for _, id := range []string{"alpha:42", "beta:42"} {
 		se, ok := st.Seen[id]
-		if !ok || !se.Delivered || !se.DetailDone || se.EventID == "" {
+		if !ok || se.DeliveryStatus != state.StatusDelivered || !se.DetailComplete || se.EventID == "" {
 			t.Fatalf("seen[%s] = %+v (ok=%v)", id, se, ok)
 		}
 	}
-	if calls := readSummonCalls(t, summonLog); len(calls) != 2 {
-		t.Fatalf("summon calls = %d, want 2", len(calls))
+	if calls := readHookCalls(t, hookLog); len(calls) != 2 {
+		t.Fatalf("hook calls = %d, want 2", len(calls))
 	}
 
 	runProvidersCycle(t, cfg, providers, true, true, clock)
 	if got := len(readInboxEvents(t, cfg)); got != 2 {
 		t.Fatalf("events after second cycle = %d, want 2", got)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 2 {
-		t.Fatalf("summon calls after second cycle = %d, want 2", got)
+	if got := len(readHookCalls(t, hookLog)); got != 2 {
+		t.Fatalf("hook calls after second cycle = %d, want 2", got)
 	}
 }
 
@@ -1436,20 +1432,20 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha", "beta")
 	cfg.BackfillEmit = false
-	summonScript, _, summonLog, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	alpha := &fakeProvider{items: []source.Item{{ExternalID: "1", URL: "https://example.test/job/1", Title: "Alpha 1"}}}
 	beta := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Beta 42"}}}
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
 	old := "2026-12-01T00:00:00.000Z"
 	alphaSeen := state.SeenEntry{
-		FirstSeenAt: old,
-		DetectedAt:  old,
-		Discovery:   "sitemap",
-		EventID:     "alpha-event",
-		DetailDone:  true,
-		Delivered:   true,
-		LastSeenAt:  old,
+		FirstSeenAt:    old,
+		DetectedAt:     old,
+		Discovery:      "sitemap",
+		EventID:        "alpha-event",
+		DetailComplete: true,
+		DeliveryStatus: state.StatusDelivered,
+		LastSeenAt:     old,
 	}
 	seedState(t, cfg, func(st *state.State) {
 		st.Meta.Providers["alpha"] = state.ProviderMeta{BackfillDone: true, LastFastAt: old, LastFullAt: old}
@@ -1461,16 +1457,15 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	if got := len(inboxFiles(t, cfg)); got != 0 {
 		t.Fatalf("first cycle should seed beta silently, inbox=%d", got)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 0 {
-		t.Fatalf("first cycle summon calls = %d, want 0", got)
+	if got := len(readHookCalls(t, hookLog)); got != 0 {
+		t.Fatalf("first cycle hook calls = %d, want 0", got)
 	}
 	st := readStateFile(t, cfg)
 	if !st.Meta.Providers["beta"].BackfillDone {
 		t.Fatal("beta should be backfilled independently")
 	}
 	betaSeen, ok := st.Seen["beta:42"]
-	if !ok || betaSeen.EventID != "" || betaSeen.DetectedAt != "" || betaSeen.Discovery != "sitemap" ||
-		!betaSeen.DetailDone || !betaSeen.Delivered || betaSeen.FirstSeenAt == "" || betaSeen.LastSeenAt == "" {
+	if !ok || betaSeen.EventID != "" || betaSeen.DetectedAt != "" || betaSeen.Discovery != "sitemap" || !betaSeen.DetailComplete || betaSeen.DeliveryStatus != state.StatusDelivered || betaSeen.FirstSeenAt == "" || betaSeen.LastSeenAt == "" {
 		t.Fatalf("beta baseline entry = %+v (ok=%v)", betaSeen, ok)
 	}
 	if st.Seen["alpha:1"] != alphaSeen {
@@ -1487,11 +1482,11 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	if len(events) != 1 || events[0].Source != "beta" || events[0].Posting.ID != "beta:43" {
 		t.Fatalf("second cycle events = %+v", events)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 1 {
-		t.Fatalf("second cycle summon calls = %d, want 1", got)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("second cycle hook calls = %d, want 1", got)
 	}
 	st = readStateFile(t, cfg)
-	if !st.Seen["beta:43"].Delivered || st.Seen["beta:43"].EventID != events[0].EventID {
+	if st.Seen["beta:43"].DeliveryStatus != state.StatusDelivered || st.Seen["beta:43"].EventID != events[0].EventID {
 		t.Fatalf("beta new entry = %+v", st.Seen["beta:43"])
 	}
 	if st.Seen["alpha:1"] != alphaSeen {
@@ -1555,8 +1550,8 @@ func TestProviderInvalidItemSkipped(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	summonScript, _, summonLog, _ := makeHookScripts(t)
-	cfg.SummonCmd = []string{summonScript}
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
 	alpha := &fakeProvider{items: []source.Item{
 		{ExternalID: "", Title: "Bad"},
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
@@ -1569,8 +1564,8 @@ func TestProviderInvalidItemSkipped(t *testing.T) {
 	if len(events) != 1 || events[0].Posting.ID != "alpha:7" || events[0].Source != "alpha" {
 		t.Fatalf("events = %+v", events)
 	}
-	if got := len(readSummonCalls(t, summonLog)); got != 1 {
-		t.Fatalf("summon calls = %d, want 1", got)
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("hook calls = %d, want 1", got)
 	}
 	found := false
 	for _, l := range parseLogs(t, logs) {

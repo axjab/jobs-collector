@@ -77,11 +77,11 @@ func WriteAtomic(dir, name string, data []byte) (absPath, sum string, err error)
 	return target, hex.EncodeToString(h[:]), nil
 }
 
-// Summon executes summon_cmd with three appended positional args: eventID,
+// Hook executes hook_cmd with three appended positional args: eventID,
 // absolute event path, and sha256 hex. Working directory is stateDir.
-func Summon(ctx context.Context, argv []string, timeout time.Duration, stateDir, eventID, path, sha string) error {
+func Hook(ctx context.Context, argv []string, timeout time.Duration, stateDir, eventID, path, sha string) error {
 	if len(argv) == 0 {
-		return errors.New("deliver: empty summon command")
+		return errors.New("deliver: empty hook command")
 	}
 	return runHook(ctx, argv, timeout, stateDir, eventID, path, sha)
 }

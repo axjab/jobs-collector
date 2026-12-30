@@ -13,32 +13,45 @@ import (
 	"jobsingress/internal/source"
 )
 
-// State is the version 2 persistent state file.
+const (
+	StatusPending   = "pending"
+	StatusDelivered = "delivered"
+	StatusExpired   = "expired"
+	StatusFailed    = "failed"
+
+	SinkHook = "hook"
+	SinkNATS = "nats"
+)
+
+// State is the version 3 persistent state file.
 type State struct {
-	Version       int                      `json:"version"`
-	Seen          map[string]SeenEntry     `json:"seen"`
-	PendingSummon map[string]PendingSummon `json:"pending_summon"`
-	Meta          Meta                     `json:"meta"`
+	Version         int                        `json:"version"`
+	Seen            map[string]SeenEntry       `json:"seen"`
+	PendingDelivery map[string]PendingDelivery `json:"pending_delivery"`
+	Meta            Meta                       `json:"meta"`
 }
 
 // SeenEntry records a posting identity seen at least once.
 type SeenEntry struct {
-	FirstSeenAt string `json:"first_seen_at"`
-	DetectedAt  string `json:"detected_at"`
-	Discovery   string `json:"discovery"`
-	EventID     string `json:"event_id"`
-	DetailDone  bool   `json:"detail_done"`
-	Delivered   bool   `json:"delivered"`
-	LastSeenAt  string `json:"last_seen_at"`
+	FirstSeenAt    string `json:"first_seen_at"`
+	DetectedAt     string `json:"detected_at"`
+	Discovery      string `json:"discovery"`
+	EventID        string `json:"event_id"`
+	DetailComplete bool   `json:"detail_complete"`
+	DeliveryStatus string `json:"delivery_status"`
+	LastSeenAt     string `json:"last_seen_at"`
 }
 
-// PendingSummon records an event file waiting for hook acknowledgement.
-type PendingSummon struct {
+// PendingDelivery records an event waiting for delivery acknowledgement from
+// the hook process or NATS JetStream publisher acknowledgement.
+type PendingDelivery struct {
 	PostingID string `json:"posting_id"`
 	Path      string `json:"path"`
 	SHA256    string `json:"sha256"`
+	Sink      string `json:"sink"`
 	Attempts  int    `json:"attempts"`
 	NextTryAt string `json:"next_try_at"`
+	ExpiresAt string `json:"expires_at"`
 	Event     string `json:"event"`
 }
 
@@ -64,17 +77,19 @@ type Store struct {
 
 func freshState() *State {
 	return &State{
-		Version:       2,
-		Seen:          map[string]SeenEntry{},
-		PendingSummon: map[string]PendingSummon{},
-		Meta:          Meta{Providers: map[string]ProviderMeta{}},
+		Version:         3,
+		Seen:            map[string]SeenEntry{},
+		PendingDelivery: map[string]PendingDelivery{},
+		Meta:            Meta{Providers: map[string]ProviderMeta{}},
 	}
 }
 
 // Open creates stateDir (0750), acquires a non-blocking exclusive flock on
 // {stateDir}/lock, and loads {stateDir}/state.json. A missing state file yields
-// fresh version 2 state; malformed JSON, non-v2 versions, unknown fields or
-// malformed posting IDs return an error without modifying the file.
+// fresh version 3 state; malformed JSON, unsupported versions, unknown fields or
+// malformed posting IDs return an error without modifying the file. Version 2
+// state is migrated in memory: seen/meta are preserved and pending_summon
+// records become pending deliveries with sink "hook".
 func Open(stateDir string) (*Store, error) {
 	if err := os.MkdirAll(stateDir, 0750); err != nil {
 		return nil, fmt.Errorf("state: create state_dir: %w", err)
@@ -113,52 +128,158 @@ func Open(stateDir string) (*Store, error) {
 		release()
 		return nil, fmt.Errorf("state: parse state.json: %w", err)
 	}
-	if head.Version != 2 {
+
+	var st *State
+	switch head.Version {
+	case 3:
+		st = &State{}
+		if err := decodeStrict(data, st); err != nil {
+			release()
+			return nil, err
+		}
+	case 2:
+		var old stateV2
+		if err := decodeStrict(data, &old); err != nil {
+			release()
+			return nil, err
+		}
+		st = migrateV2(old)
+	default:
 		release()
 		return nil, fmt.Errorf("state: unsupported state version %d", head.Version)
 	}
 
+	normalizeState(st)
+	if err := validateState(st); err != nil {
+		release()
+		return nil, err
+	}
+	return &Store{stateDir: stateDir, statePath: statePath, lockFile: lockFile, state: st}, nil
+}
+
+type stateV2 struct {
+	Version       int                        `json:"version"`
+	Seen          map[string]seenV2          `json:"seen"`
+	PendingSummon map[string]pendingSummonV2 `json:"pending_summon"`
+	Meta          Meta                       `json:"meta"`
+}
+
+type seenV2 struct {
+	FirstSeenAt string `json:"first_seen_at"`
+	DetectedAt  string `json:"detected_at"`
+	Discovery   string `json:"discovery"`
+	EventID     string `json:"event_id"`
+	DetailDone  bool   `json:"detail_done"`
+	Delivered   bool   `json:"delivered"`
+	LastSeenAt  string `json:"last_seen_at"`
+}
+
+type pendingSummonV2 struct {
+	PostingID string `json:"posting_id"`
+	Path      string `json:"path"`
+	SHA256    string `json:"sha256"`
+	Attempts  int    `json:"attempts"`
+	NextTryAt string `json:"next_try_at"`
+	Event     string `json:"event"`
+}
+
+func migrateV2(old stateV2) *State {
+	pending := make(map[string]PendingDelivery, len(old.PendingSummon))
+	for eventID, p := range old.PendingSummon {
+		pending[eventID] = PendingDelivery{
+			PostingID: p.PostingID,
+			Path:      p.Path,
+			SHA256:    p.SHA256,
+			Sink:      SinkHook,
+			Attempts:  p.Attempts,
+			NextTryAt: p.NextTryAt,
+			Event:     p.Event,
+		}
+	}
+	seen := make(map[string]SeenEntry, len(old.Seen))
+	for postingID, e := range old.Seen {
+		status := StatusFailed
+		switch {
+		case e.Delivered:
+			status = StatusDelivered
+		case e.EventID != "":
+			if _, ok := pending[e.EventID]; ok {
+				status = StatusPending
+			}
+		case e.EventID == "":
+			status = StatusDelivered
+		}
+		seen[postingID] = SeenEntry{
+			FirstSeenAt:    e.FirstSeenAt,
+			DetectedAt:     e.DetectedAt,
+			Discovery:      e.Discovery,
+			EventID:        e.EventID,
+			DetailComplete: e.DetailDone,
+			DeliveryStatus: status,
+			LastSeenAt:     e.LastSeenAt,
+		}
+	}
+	return &State{
+		Version:         3,
+		Seen:            seen,
+		PendingDelivery: pending,
+		Meta:            old.Meta,
+	}
+}
+
+func decodeStrict(data []byte, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	st := &State{}
-	if err := dec.Decode(st); err != nil {
-		release()
-		return nil, fmt.Errorf("state: parse state.json: %w", err)
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("state: parse state.json: %w", err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		release()
 		if err == nil {
-			return nil, errors.New("state: state.json has trailing data")
+			return errors.New("state: state.json has trailing data")
 		}
-		return nil, fmt.Errorf("state: parse state.json: %w", err)
+		return fmt.Errorf("state: parse state.json: %w", err)
 	}
-	if st.Version != 2 {
-		release()
-		return nil, fmt.Errorf("state: unsupported state version %d", st.Version)
-	}
+	return nil
+}
+
+func normalizeState(st *State) {
 	if st.Seen == nil {
 		st.Seen = map[string]SeenEntry{}
 	}
-	if st.PendingSummon == nil {
-		st.PendingSummon = map[string]PendingSummon{}
+	if st.PendingDelivery == nil {
+		st.PendingDelivery = map[string]PendingDelivery{}
 	}
 	if st.Meta.Providers == nil {
 		st.Meta.Providers = map[string]ProviderMeta{}
 	}
-	for id := range st.Seen {
+}
+
+func validateState(st *State) error {
+	if st.Version != 3 {
+		return fmt.Errorf("state: unsupported state version %d", st.Version)
+	}
+	for id, e := range st.Seen {
 		if _, _, ok := source.SplitID(id); !ok {
-			release()
-			return nil, fmt.Errorf("state: invalid posting id %q", id)
+			return fmt.Errorf("state: invalid posting id %q", id)
+		}
+		switch e.DeliveryStatus {
+		case StatusPending, StatusDelivered, StatusExpired, StatusFailed:
+		default:
+			return fmt.Errorf("state: invalid delivery status %q for %q", e.DeliveryStatus, id)
 		}
 	}
-	for _, p := range st.PendingSummon {
+	for eventID, p := range st.PendingDelivery {
 		if _, _, ok := source.SplitID(p.PostingID); !ok {
-			release()
-			return nil, fmt.Errorf("state: invalid posting id %q", p.PostingID)
+			return fmt.Errorf("state: invalid posting id %q", p.PostingID)
+		}
+		switch p.Sink {
+		case SinkHook, SinkNATS:
+		default:
+			return fmt.Errorf("state: invalid delivery sink %q for %q", p.Sink, eventID)
 		}
 	}
-	return &Store{stateDir: stateDir, statePath: statePath, lockFile: lockFile, state: st}, nil
+	return nil
 }
 
 // State returns the mutable in-memory state.

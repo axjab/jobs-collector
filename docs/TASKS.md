@@ -1,11 +1,26 @@
-# TASKS — jobs-ingress i002
+# TASKS — jobs-ingress
 
-Historical i001 task notes below are superseded by the i002 multi-provider
-contract in `docs/SPEC.md`. Current instructions: use `just check`, `just build`
-(`bin/jobs-ingress`), and `just run [loop|once|full] <config>`; ignore the old
-RBC-specific CLI/binary and v1 state references retained only as history.
+## i003 — Event v3 and optional NATS delivery (current)
 
-## i002 — Multi-provider refactor (current)
+- Normalize the event v3 contract: UTC RFC 3339 timestamps, structured plural
+  `locations`, `work_mode`, `canonical_url`, `apply_url`, `extra`, explicit
+  `detail_complete`, no `is_repost`, no single-string location.
+- Emit one immutable event per posting after up to 3 detail attempts; retry
+  detail before emission, then emit one final degraded event if needed.
+- Replace summon terminology with explicit hook naming; make `hook_cmd`
+  optional; keep local spool+hook as the default delivery mode.
+- Add optional built-in NATS JetStream publisher using the official NATS Go
+  client; single-node file storage, auto-created stream, publisher ack,
+  credential-safe errors.
+- Implement durable outbox delivery with at-least-once retries, 24-hour stale
+  deadline, bounded backoff, bounded outbox (1000 events / 64 MiB), discovery
+  pause on backpressure, and audit retention cleanup.
+- Upgrade state to v3 with v2 migration preserving seen/meta and legacy pending
+  records as hook deliveries.
+- Extend health with degraded delivery/outbox status and update logs/error
+  fields; update docs, example config, and tests.
+
+## i002 — Multi-provider refactor (completed)
 
 - Rename module/binary/commands to `jobsingress` / `jobs-ingress`; preserve CLI
   flags and exit codes.
@@ -28,4 +43,5 @@ RBC-specific CLI/binary and v1 state references retained only as history.
 
 The former T01–T06 list described `cmd/rbc-jobs-daemon`, global `base_url` and
 `slices`, `req_id` event/state fields, and version 1 state. Those contracts are
-replaced by i002; see `docs/SPEC.md` and `git history` for the archive.
+superseded by i002 and i003; see `docs/SPEC.md` and `git history` for the
+archive.

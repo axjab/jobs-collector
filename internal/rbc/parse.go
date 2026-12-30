@@ -54,13 +54,12 @@ func ReqIDFromJobURL(baseURL, loc string) (reqID, slug string, ok bool) {
 
 // DetailJob is the parsed job object from a detail page.
 type DetailJob struct {
-	ReqID           string
-	Title           string
-	Location        string
-	PostedAt        string
-	PostingEndDate  string
-	PostedDateTrack []string
-	Description     string
+	ReqID          string
+	Title          string
+	Location       string
+	PostedAt       string
+	PostingEndDate string
+	Description    string
 }
 
 // ExtractDetail finds the first JSON value after `phApp.ddo =` in a detail
@@ -94,15 +93,14 @@ func ExtractDetail(body []byte) (DetailJob, error) {
 		return DetailJob{}, errors.New("detail: jobDetail.data.job missing")
 	}
 	var job struct {
-		ReqID            string   `json:"reqId"`
-		JobID            string   `json:"jobId"`
-		Title            string   `json:"title"`
-		Location         string   `json:"location"`
-		CityStateCountry string   `json:"cityStateCountry"`
-		PostedDate       string   `json:"postedDate"`
-		PostingEndDate   string   `json:"postingEndDate"`
-		PostedDateTrack  []string `json:"postedDateTrack"`
-		Description      string   `json:"description"`
+		ReqID            string `json:"reqId"`
+		JobID            string `json:"jobId"`
+		Title            string `json:"title"`
+		Location         string `json:"location"`
+		CityStateCountry string `json:"cityStateCountry"`
+		PostedDate       string `json:"postedDate"`
+		PostingEndDate   string `json:"postingEndDate"`
+		Description      string `json:"description"`
 	}
 	if err := json.Unmarshal(raw, &job); err != nil {
 		return DetailJob{}, fmt.Errorf("detail: parse job: %w", err)
@@ -122,12 +120,11 @@ func ExtractDetail(body []byte) (DetailJob, error) {
 		loc = job.CityStateCountry
 	}
 	return DetailJob{
-		ReqID:           reqID,
-		Title:           job.Title,
-		Location:        loc,
-		PostedAt:        job.PostedDate,
-		PostingEndDate:  job.PostingEndDate,
-		PostedDateTrack: job.PostedDateTrack,
-		Description:     job.Description,
+		ReqID:          reqID,
+		Title:          job.Title,
+		Location:       loc,
+		PostedAt:       job.PostedDate,
+		PostingEndDate: job.PostingEndDate,
+		Description:    job.Description,
 	}, nil
 }
