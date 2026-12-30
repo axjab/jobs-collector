@@ -60,12 +60,22 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   `outbox_max_bytes` (default 64 MiB). NATS-mode terminal audit files are cleaned
   after `event_retention_seconds` (default 7 days); local spool files are
   authoritative and are not auto-deleted.
+- **R10 Notifications.** Configured notification channels receive posting
+  changes (`event_emitted`) and significant daemon events (provider anomalies,
+  terminal delivery failures/mismatches, outbox saturation, NATS outage/
+  recovery, unavailable event payload). Only the `ntfy` channel is implemented
+  in this iteration; channel abstractions leave room for terminal/hook/webhook/
+  SMTP channels later. Notifications are best-effort and never alter event or
+  delivery state. The default ntfy URL is
+  `https://ntfy.sh/jobs-alert`; `notifications[].url` overrides it.
+  Omitted `notifications` enables the default ntfy channel; explicit `[]`
+  disables notifications.
 
 Out of scope: the event consumer/agent runner, acknowledgement/disposition files,
-evaluation, tailoring, application automation, trackers, reports, profiles, push
-channels beyond logs/`alert_cmd` and the configured delivery sink,
-removal/closure events, state pruning, databases, and provider-specific scraping
-languages.
+evaluation, tailoring, application automation, trackers, reports, profiles,
+notification channels other than ntfy (terminal, hook, webhook, SMTP are future
+`Channel` implementations), removal/closure events, state pruning, databases,
+and provider-specific scraping languages.
 
 ## Constraints
 
@@ -129,6 +139,13 @@ jobs-ingress --config <path> [--once] [--full]
   "nats_publish_timeout_seconds": 5,
   "alert_cmd": [],
   "health_addr": "127.0.0.1:8080",
+  "notifications": [
+    {
+      "type": "ntfy",
+      "url": "https://ntfy.sh/jobs-alert",
+      "timeout_seconds": 10
+    }
+  ],
   "sources": [
     {
       "id": "rbc",
@@ -148,7 +165,9 @@ Defaults for omitted optional delivery fields: `delivery_mode:"spool"`,
 `delivery_max_age_seconds:86400`, `outbox_max_events:1000`,
 `outbox_max_bytes:67108864`, `event_retention_seconds:604800`,
 `hook_timeout_seconds:60`, `nats_stream:"JOBS"`,
-`nats_subject_prefix:"jobs.posting"`, `nats_publish_timeout_seconds:5`.
+`nats_subject_prefix:"jobs.posting"`, `nats_publish_timeout_seconds:5`,
+`notifications:[{"type":"ntfy"}]` (with URL defaulted to
+`https://ntfy.sh/jobs-alert` and timeout 10).
 `hook_cmd` is optional; if non-empty its argv[0] must be non-empty and a local
 spool hook failure retries under the delivery deadline. `alert_cmd` remains
 optional. `delivery_mode` must be `spool` or `nats`. In `nats` mode `nats_url`
@@ -157,7 +176,11 @@ is required and must be one or more `nats://`/`tls://` URLs with a host;
 `nats_stream`/`nats_subject_prefix` must be valid. Numeric limits
 must be positive when configured. Strict unknown-field and trailing-data
 rejection remains. `backfill_emit` is one daemon-wide boolean applied
-independently per source. `health_addr` is optional; empty disables `/health`.
+independently per source. `health_addr` is optional; empty disables `/health`. `notifications` entries
+contain `type` (currently only `"ntfy"`), optional `url` (must be an absolute
+`http://`/`https://` URL; empty defaults to the ntfy topic), and optional
+`timeout_seconds` (default 10, must be positive). Explicit `"notifications": []`
+disables notifications; omitting the field enables the default ntfy channel.
 
 ## Source configuration and adapter contract
 
@@ -347,6 +370,46 @@ Pending records whose stored sink does not match the configured delivery mode
   pending and unknown files are never removed. Cleanup errors log
   `audit_cleanup_failed`. Local spool files are not auto-deleted.
 
+## Notification channels
+
+- Channel abstraction lives in `internal/notify`: `Message` is channel-neutral
+  (`Kind`, `Title`, `Body`, `Tags`, `Priority`, `Click`), `Channel` has
+  `Name`/`Send`, and `Dispatcher` drains a bounded best-effort queue on a worker
+  goroutine, closing on daemon exit so `--once` and tests flush deterministically.
+- Only `type:"ntfy"` is implemented. `Ntfy` POSTs plain-text body to the
+  configured topic URL with `Content-Type: text/plain; charset=utf-8`, plus
+  ntfy headers `Title` (sanitized/truncated to 250 runes), `Priority` (1–5),
+  `Tags` (comma-separated identifiers), and `Click` only for safe
+  `http://`/`https://` URLs. Header values drop control characters/newlines.
+  Non-2xx responses and transport/timeout errors are failures; credentials in
+  configured URLs are redacted from user-facing test output and errors.
+- Notification content:
+  - Posting change (`PostingMessage`): title `New job: <title> at <company>`
+    (or fallbacks), body with company/title/location(s)/work mode/dates/URL/
+    posting ID/event ID/detail completeness; tags `briefcase` (+ `warning` when
+    `detail_complete:false`), priority 3, click=posting URL. Description text is
+    never included.
+  - Provider anomaly (`AnomalyMessage`): title `jobs-ingress anomaly [source]:
+    kind`, body message plus sorted scalar fields, tags `warning`, priority 4.
+  - Significant events (`SignificantMessage`): `delivery_expired`,
+    `delivery_sink_mismatch`, `event_file_missing`, `outbox_full`,
+    `nats_unavailable`, `nats_connected` with scalar fields as body, priority
+    4/tags `rotating_light` for errors, 4/`warning` for warnings, 3/
+    `information` for recovery.
+- Delivery to notification channels is best-effort: failures log
+  `notify_failed` at error with `channel`, `kind`, and `error`, but do not
+  change event/delivery state or retry state; queue overflow logs
+  `notify_dropped` at warn. No notification is retried or persisted.
+- `just notify-test [CONFIG] [--url URL] [--type TYPE]` runs
+  `cmd/jobs-ingress-notify`, which builds the same realistic message through the
+  production formatter and sends it via the production ntfy sender to
+  configured/default URLs. `--type` selects one message form (`event_emitted`,
+  `event_emitted-degraded`, `anomaly`, `nats_unavailable`, `nats_connected`,
+  `outbox_full`, `delivery_expired`, `delivery_sink_mismatch`,
+  `event_file_missing`); `--list` prints the same list and exits. Without
+  config/URL it uses the default topic; it is a live smoke test, not part of
+  `just check`.
+
 ## Alert hook and logs
 
 Anomalies from provider results are logged as `warn` JSON lines
@@ -362,8 +425,9 @@ Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `outbox_resumed`, `run_done`. Warning/error events:
 `anomaly`, `invalid_item`, `detail_failed`, `hook_failed`,
 `nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
-`delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
-`audit_cleanup_failed`, `health_server_failed`, `health_shutdown_failed`.
+ `delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
+ `notify_failed`, `notify_dropped`, `audit_cleanup_failed`,
+ `health_server_failed`, `health_shutdown_failed`.
 Delivery/detail/alert/file failure logs include `error` text; hook stderr is
 capped and NATS errors redact credentials. Never log description text,
 credentials, or full page bodies.
@@ -500,6 +564,11 @@ degradation overrides success.
 - `internal/state`: `Store`, `Open(stateDir)`, `State()`, `Save()`, `Close()`, `State`, `SeenEntry`, `PendingDelivery`, `Meta`, `ProviderMeta`.
 - `internal/deliver`: `WriteAtomic(dir, name, data)`, `Hook(ctx, argv, timeout, stateDir, eventID, path, sha)`, `Alert(ctx, argv, timeout, kind, message)`.
 - `internal/natsdeliver`: `Options`, `Publisher`, `New(opts)`, `Publish(ctx, subject, msgID, payload)`, `Connected()`, `Close()`.
+- `internal/notify`: `Message`, `Channel`, `Ntfy`, `NewNtfy(url, timeout)`,
+  `PostingMessage`, `AnomalyMessage`, `SignificantMessage`,
+  `SignificantMessageForLevel`, `FieldsBody`, `Dispatcher`.
+- `cmd/jobs-ingress-notify`: live notification test command
+  (`--config`, `--url`, `--type`, `--list`, positional config, exit 0/1/2).
 - `internal/daemon`: `Run(ctx, cfg, once, full, stderr) error`; internal provider/sink seams for fake tests; health server/tracker.
 - `internal/termui`: human TTY log presentation; non-TTY JSON preserved.
 
@@ -515,8 +584,9 @@ body caps protect memory. Detail requests serialized with
 Checked-in `config.example.json` targets `state_dir: "/var/lib/jobs-ingress"`,
 `inbox_dir: "/var/lib/jobs-ingress/inbox"`, `delivery_mode: "nats"`,
 `nats_url: "nats://127.0.0.1:4222"`, `hook_cmd: []`,
-`health_addr: "127.0.0.1:8080"`, and one `rbc` source. The default delivery mode
-is still `spool`; NATS users configure `delivery_mode:"nats"` and `nats_*`.
+`health_addr: "127.0.0.1:8080"`, `notifications: [{"type":"ntfy"}]` targeting
+`https://ntfy.sh/jobs-alert`, and one `rbc` source. The default delivery
+mode is still `spool`; NATS users configure `delivery_mode:"nats"` and `nats_*`.
 Future systemd deploy artifact name is `jobs-ingress.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.
 
@@ -533,7 +603,9 @@ just test ./internal/source ./internal/registry ./internal/daemon \
   -run 'TestPostingID|TestProviderScopedIDsAndEmitOnce|TestProviderBackfillIndependent' -v
 just test ./internal/config ./internal/daemon \
   -run 'TestLoadValid|TestLoadRejectsInvalid|TestHealthEndpointLifecycle|TestHealthListenFailure' -v
-just test ./internal/event ./internal/rbc ./internal/state ./internal/deliver ./internal/natsdeliver -v
+just test ./internal/event ./internal/rbc ./internal/state ./internal/deliver ./internal/natsdeliver ./internal/notify -v
+just notify-test --list
+just notify-test --type anomaly --url http://127.0.0.1:<capture-port>/topic
 ```
 
 Prove malformed adapter config has no side effects with a temporary config that

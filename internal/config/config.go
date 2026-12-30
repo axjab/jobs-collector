@@ -18,16 +18,27 @@ var sourceIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 var natsPrefixRE = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$`)
 
 const (
-	DefaultDeliveryMode           = "spool"
-	DefaultDeliveryMaxAgeSeconds  = 86400
-	DefaultOutboxMaxEvents        = 1000
-	DefaultOutboxMaxBytes         = int64(64 * 1024 * 1024)
-	DefaultEventRetentionSeconds  = 604800
-	DefaultHookTimeoutSeconds     = 60
-	DefaultNatsStream             = "JOBS"
-	DefaultNatsSubjectPrefix      = "jobs.posting"
-	DefaultNatsPublishTimeoutSecs = 5
+	DefaultDeliveryMode            = "spool"
+	DefaultDeliveryMaxAgeSeconds   = 86400
+	DefaultOutboxMaxEvents         = 1000
+	DefaultOutboxMaxBytes          = int64(64 * 1024 * 1024)
+	DefaultEventRetentionSeconds   = 604800
+	DefaultHookTimeoutSeconds      = 60
+	DefaultNatsStream              = "JOBS"
+	DefaultNatsSubjectPrefix       = "jobs.posting"
+	DefaultNatsPublishTimeoutSecs  = 5
+	DefaultNtfySlug                = "jobs-alert"
+	DefaultNtfyURL                 = "https://ntfy.sh/" + DefaultNtfySlug
+	DefaultNotificationTimeoutSecs = 10
 )
+
+// NotificationConfig selects one notification channel. Only type "ntfy" is
+// implemented in this iteration; url defaults to the public default ntfy topic.
+type NotificationConfig struct {
+	Type           string `json:"type"`
+	URL            string `json:"url"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+}
 
 // SourceConfig selects one configured source adapter instance.
 type SourceConfig struct {
@@ -39,30 +50,31 @@ type SourceConfig struct {
 // Config is the daemon configuration loaded from JSON. Unknown fields are
 // rejected.
 type Config struct {
-	StateDir                  string         `json:"state_dir"`
-	InboxDir                  string         `json:"inbox_dir"`
-	UserAgent                 string         `json:"user_agent"`
-	FastIntervalSeconds       int            `json:"fast_interval_seconds"`
-	FullIntervalSeconds       int            `json:"full_interval_seconds"`
-	RequestTimeoutSeconds     int            `json:"request_timeout_seconds"`
-	MaxRetries                int            `json:"max_retries"`
-	DetailMinIntervalMS       int            `json:"detail_min_interval_ms"`
-	BackfillEmit              bool           `json:"backfill_emit"`
-	DeliveryMode              string         `json:"delivery_mode"`
-	DeliveryMaxAgeSeconds     int            `json:"delivery_max_age_seconds"`
-	OutboxMaxEvents           int            `json:"outbox_max_events"`
-	OutboxMaxBytes            int64          `json:"outbox_max_bytes"`
-	EventRetentionSeconds     int            `json:"event_retention_seconds"`
-	HookTimeoutSeconds        int            `json:"hook_timeout_seconds"`
-	HookCmd                   []string       `json:"hook_cmd"`
-	NatsURL                   string         `json:"nats_url"`
-	NatsStream                string         `json:"nats_stream"`
-	NatsSubjectPrefix         string         `json:"nats_subject_prefix"`
-	NatsCredsFile             string         `json:"nats_creds_file"`
-	NatsPublishTimeoutSeconds int            `json:"nats_publish_timeout_seconds"`
-	AlertCmd                  []string       `json:"alert_cmd"`
-	HealthAddr                string         `json:"health_addr"`
-	Sources                   []SourceConfig `json:"sources"`
+	StateDir                  string               `json:"state_dir"`
+	InboxDir                  string               `json:"inbox_dir"`
+	UserAgent                 string               `json:"user_agent"`
+	FastIntervalSeconds       int                  `json:"fast_interval_seconds"`
+	FullIntervalSeconds       int                  `json:"full_interval_seconds"`
+	RequestTimeoutSeconds     int                  `json:"request_timeout_seconds"`
+	MaxRetries                int                  `json:"max_retries"`
+	DetailMinIntervalMS       int                  `json:"detail_min_interval_ms"`
+	BackfillEmit              bool                 `json:"backfill_emit"`
+	DeliveryMode              string               `json:"delivery_mode"`
+	DeliveryMaxAgeSeconds     int                  `json:"delivery_max_age_seconds"`
+	OutboxMaxEvents           int                  `json:"outbox_max_events"`
+	OutboxMaxBytes            int64                `json:"outbox_max_bytes"`
+	EventRetentionSeconds     int                  `json:"event_retention_seconds"`
+	HookTimeoutSeconds        int                  `json:"hook_timeout_seconds"`
+	HookCmd                   []string             `json:"hook_cmd"`
+	NatsURL                   string               `json:"nats_url"`
+	NatsStream                string               `json:"nats_stream"`
+	NatsSubjectPrefix         string               `json:"nats_subject_prefix"`
+	NatsCredsFile             string               `json:"nats_creds_file"`
+	NatsPublishTimeoutSeconds int                  `json:"nats_publish_timeout_seconds"`
+	AlertCmd                  []string             `json:"alert_cmd"`
+	HealthAddr                string               `json:"health_addr"`
+	Notifications             []NotificationConfig `json:"notifications"`
+	Sources                   []SourceConfig       `json:"sources"`
 }
 
 // Load reads and validates a JSON config file.
@@ -118,6 +130,21 @@ func (cfg *Config) applyDefaults() {
 	}
 	if cfg.NatsPublishTimeoutSeconds == 0 {
 		cfg.NatsPublishTimeoutSeconds = DefaultNatsPublishTimeoutSecs
+	}
+	if cfg.Notifications == nil {
+		cfg.Notifications = []NotificationConfig{{Type: "ntfy"}}
+	}
+	for i := range cfg.Notifications {
+		n := &cfg.Notifications[i]
+		if n.Type == "" {
+			n.Type = "ntfy"
+		}
+		if n.Type == "ntfy" && strings.TrimSpace(n.URL) == "" {
+			n.URL = DefaultNtfyURL
+		}
+		if n.TimeoutSeconds == 0 {
+			n.TimeoutSeconds = DefaultNotificationTimeoutSecs
+		}
 	}
 }
 
@@ -191,6 +218,17 @@ func (cfg Config) Validate() error {
 	if cfg.NatsPublishTimeoutSeconds < 1 {
 		return errors.New("config: nats_publish_timeout_seconds must be >= 1")
 	}
+	for i, n := range cfg.Notifications {
+		if n.Type != "ntfy" {
+			return fmt.Errorf("config: notifications[%d].type %q is not supported", i, n.Type)
+		}
+		if n.TimeoutSeconds < 1 {
+			return fmt.Errorf("config: notifications[%d].timeout_seconds must be >= 1", i)
+		}
+		if err := validateNotificationURL(n.URL); err != nil {
+			return fmt.Errorf("config: notifications[%d].url: %w", i, err)
+		}
+	}
 	if cfg.HealthAddr != "" {
 		_, port, err := net.SplitHostPort(cfg.HealthAddr)
 		if err != nil {
@@ -223,6 +261,23 @@ func (cfg Config) Validate() error {
 		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
 			return fmt.Errorf("config: sources[%d].options must be a non-null JSON object", i)
 		}
+	}
+	return nil
+}
+
+func validateNotificationURL(raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return errors.New("must be non-empty")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("is not a valid URL")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return errors.New("must use http:// or https://")
+	}
+	if u.Hostname() == "" {
+		return errors.New("must include a host")
 	}
 	return nil
 }

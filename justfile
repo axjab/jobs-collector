@@ -5,6 +5,7 @@
 #   test [pkgs...]                run Go tests (default: ./...)
 #   check                         verify interface, docs, scripts, gofmt, build, vet and tests
 #   run [loop|once|full] CONFIG   run the daemon loop, one cycle, or forced full cycle
+#   notify-test [CONFIG] [--url URL] [--type TYPE] send one real test notification
 #   clean                         remove build artifacts
 #
 # Settings: CONFIG is a path to a JSON config file; see config.example.json.
@@ -36,6 +37,12 @@ check:
 [positional-arguments]
 run *args: build
     @exec tools/run.sh "$@"
+
+# Send one real test notification through configured/default ntfy URL
+[no-exit-message]
+[positional-arguments]
+notify-test *args:
+    @go run ./cmd/jobs-ingress-notify "$@"
 
 # Remove build artifacts
 clean:

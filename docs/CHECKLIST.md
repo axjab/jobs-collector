@@ -30,6 +30,16 @@
   `widgets_page_cap`, `widgets_bad_response`, `sitemap_index_invalid`,
   `sitemap_fetch_failed` logged with `source` and sent to `alert_cmd` with
   `[<source-id>] ` message prefix.
+- [ ] Notifications verified: `notifications` config defaults to ntfy at
+  `https://ntfy.sh/jobs-alert`, allows URL override and explicit `[]`
+  disable; unknown channel types/invalid URLs rejected; posting changes and
+  significant events (anomaly, delivery_expired, sink mismatch, event file
+  missing, outbox_full, NATS outage/recovery) produce realistic ntfy requests
+  with Title/Priority/Tags/Click headers and no description text; failures log
+  `notify_failed` without changing event/delivery state; queue overflow logs
+  `notify_dropped`; `just notify-test --url <local capture URL> --type <type>`
+  sends a production-formatted sample of each selectable notification type
+  (`--list` enumerates them).
 - [ ] Delivery verified: atomic `{event_id}.json` write, sha256, optional hook
   argv `<event_id> <abs path> <sha256>` with `hook_failed`/`hook_ok` logs and
   error fields; retry with same event_id; pending file reconstruction; delivery

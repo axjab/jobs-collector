@@ -1283,6 +1283,11 @@ func TestConfigExampleValid(t *testing.T) {
 		cfg.OutboxMaxBytes != 67108864 || cfg.EventRetentionSeconds != 604800 {
 		t.Fatalf("unexpected example delivery settings: %+v", cfg)
 	}
+	if len(cfg.Notifications) != 1 || cfg.Notifications[0].Type != "ntfy" ||
+		cfg.Notifications[0].URL != config.DefaultNtfyURL ||
+		cfg.Notifications[0].TimeoutSeconds != 10 {
+		t.Fatalf("unexpected example notifications: %+v", cfg.Notifications)
+	}
 	if len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 		t.Fatalf("unexpected example config sources: %+v", cfg)
 	}

@@ -5,7 +5,8 @@ source-qualified identity (`<source>:<external-id>`), perform bounded detail
 enrichment, and emit one immutable JSON event per new posting. Delivery is
 at-least-once with a configurable deadline: the default local spool with an
 optional hook, or an optional NATS JetStream sink. RBC is the first adapter; the
-daemon itself is provider-neutral. Contracts are authoritative in
+daemon itself is provider-neutral. Best-effort notifications can be sent to
+configured channels (ntfy is implemented). Contracts are authoritative in
 `docs/SPEC.md`.
 
 ## Architecture
@@ -28,6 +29,7 @@ the daemon binary; state and inbox paths always come from the config file.
 | `just run <config>` | Run the daemon loop in the foreground |
 | `just run once <config>` | Run one cycle and exit (full pass first while backfill is pending) |
 | `just run full <config>` | Force one full pass and exit (`--once --full`) |
+| `just notify-test [config] [--url URL] [--type TYPE]` | Send one realistic notification of the selected type; `--list` shows all types |
 | `just clean` | Remove `bin/` |
 
 On an interactive terminal, daemon logs render inline as human-readable lines
@@ -56,7 +58,14 @@ the hook. Set `delivery_mode: "nats"` and the `nats_*` fields to publish to a
 durable JetStream stream instead. Set `health_addr` (for example
 `127.0.0.1:8080`) to enable the opt-in `GET /health` heartbeat; leave it empty to
 disable it. Add more providers under `sources` with registered adapter types
-(`rbc` today).
+(`rbc` today). Notifications default to `type:"ntfy"` at
+`https://ntfy.sh/jobs-alert`; override `notifications[].url` or set
+`notifications: []` to disable. Run `just notify-test` (optionally with a config
+path, `--url`, and `--type`) to send a real sample notification through the same
+formatter and HTTP sender used by the daemon. `--list` prints the selectable
+types: `event_emitted`, `event_emitted-degraded`, `anomaly`,
+`nats_unavailable`, `nats_connected`, `outbox_full`, `delivery_expired`,
+`delivery_sink_mismatch`, and `event_file_missing`.
 
 ## Development
 

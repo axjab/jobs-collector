@@ -107,6 +107,32 @@ func TestLoadDefaults(t *testing.T) {
 		cfg.NatsPublishTimeoutSeconds != DefaultNatsPublishTimeoutSecs {
 		t.Fatalf("defaults not applied: %+v", cfg)
 	}
+	if len(cfg.Notifications) != 1 || cfg.Notifications[0].Type != "ntfy" ||
+		cfg.Notifications[0].URL != DefaultNtfyURL ||
+		cfg.Notifications[0].TimeoutSeconds != DefaultNotificationTimeoutSecs {
+		t.Fatalf("notification defaults not applied: %+v", cfg.Notifications)
+	}
+}
+
+func TestLoadNotifications(t *testing.T) {
+	with := strings.Replace(validConfig, `"alert_cmd": [],`,
+		`"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"ntfy","url":"http://127.0.0.1:9999/topic","timeout_seconds":7}],`, 1)
+	cfg, err := Load(writeTemp(t, with))
+	if err != nil {
+		t.Fatalf("Load notifications: %v", err)
+	}
+	if len(cfg.Notifications) != 1 || cfg.Notifications[0].URL != "http://127.0.0.1:9999/topic" ||
+		cfg.Notifications[0].TimeoutSeconds != 7 {
+		t.Fatalf("notifications = %+v", cfg.Notifications)
+	}
+	disabled := strings.Replace(validConfig, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [],`, 1)
+	cfg, err = Load(writeTemp(t, disabled))
+	if err != nil {
+		t.Fatalf("Load notifications []: %v", err)
+	}
+	if len(cfg.Notifications) != 0 {
+		t.Fatalf("disabled notifications = %+v", cfg.Notifications)
+	}
 }
 
 func TestLoadNatsValid(t *testing.T) {
@@ -198,6 +224,15 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		}},
 		{"negative nats timeout", func(s string) string {
 			return strings.Replace(s, `"nats_publish_timeout_seconds": 5`, `"nats_publish_timeout_seconds": -1`, 1)
+		}},
+		{"unknown notification type", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"email","url":"https://example.test"}],`, 1)
+		}},
+		{"invalid notification url", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"ntfy","url":"ftp://example.test/topic"}],`, 1)
+		}},
+		{"negative notification timeout", func(s string) string {
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"ntfy","url":"https://ntfy.sh/topic","timeout_seconds":-1}],`, 1)
 		}},
 		{"no sources", func(s string) string {
 			return strings.Replace(s, validSource, "", 1)

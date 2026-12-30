@@ -124,6 +124,13 @@ func (r *runner) attemptDelivery(ctx context.Context, eventID string) error {
 		delete(st.PendingDelivery, eventID)
 		r.setSeenStatus(p.PostingID, state.StatusFailed)
 		r.refreshHealth()
+		fields := map[string]any{
+			"event_id":   eventID,
+			"posting_id": p.PostingID,
+			"sink":       p.Sink,
+			"error":      safeError(err),
+		}
+		r.notifySignificant("event_file_missing", "jobs-ingress event payload unavailable", "error", fields)
 		return r.st.Save()
 	}
 
@@ -197,6 +204,7 @@ func (r *runner) failSinkMismatch(eventID string, p state.PendingDelivery) error
 		fields["source"] = src
 	}
 	r.log("error", "delivery_sink_mismatch", "pending delivery sink does not match configured delivery mode; dropping", fields)
+	r.notifySignificant("delivery_sink_mismatch", "jobs-ingress delivery sink mismatch", "error", fields)
 	return nil
 }
 
@@ -237,11 +245,16 @@ func (r *runner) deliver(ctx context.Context, eventID string, p state.PendingDel
 		err := r.publisher.Publish(ctx, prefix+"."+src, eventID, payload)
 		if err != nil {
 			r.natsBroken = true
+			if !wasBroken {
+				r.log("error", "nats_unavailable", "NATS publish unavailable; events will be queued", map[string]any{"error": safeError(err)})
+				r.notifySignificant("nats_unavailable", "jobs-ingress NATS unavailable", "error", map[string]any{"error": safeError(err), "source": src})
+			}
 			return err
 		}
 		r.natsBroken = false
 		if wasBroken {
 			r.log("info", "nats_connected", "NATS connection restored", nil)
+			r.notifySignificant("nats_connected", "jobs-ingress NATS connected", "info", map[string]any{"source": src})
 		}
 		return nil
 	default:
@@ -276,6 +289,7 @@ func (r *runner) expireDelivery(eventID string, p state.PendingDelivery, lastErr
 		fields["source"] = src
 	}
 	r.log("error", "delivery_expired", "event delivery deadline exceeded", fields)
+	r.notifySignificant("delivery_expired", "jobs-ingress delivery expired", "error", fields)
 	return nil
 }
 
@@ -358,10 +372,12 @@ func (r *runner) noteOutboxBlocked() {
 	count, bytes, _ := r.pendingStats()
 	if !r.outboxFullSeen {
 		r.outboxFullSeen = true
-		r.log("warn", "outbox_full", "delivery outbox full; pausing new discovery", map[string]any{
+		fields := map[string]any{
 			"pending_events": count,
 			"pending_bytes":  bytes,
-		})
+		}
+		r.log("warn", "outbox_full", "delivery outbox full; pausing new discovery", fields)
+		r.notifySignificant("outbox_full", "jobs-ingress delivery outbox full", "warn", fields)
 	}
 	r.refreshHealth()
 }

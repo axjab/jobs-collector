@@ -1,6 +1,23 @@
 # TASKS — jobs-ingress
 
-## i003 — Event v3 and optional NATS delivery (current)
+## i004 — Notification channels / ntfy (current)
+
+- Add configurable notification channel abstraction; implement only ntfy now,
+  with explicit extension points for terminal, hook, webhook, SMTP and future
+  channels.
+- Default ntfy topic `https://ntfy.sh/jobs-alert`; `notifications[].url`
+  overrides it; omitted `notifications` defaults to ntfy, explicit `[]` disables.
+- Send posting changes and significant events (anomalies, expired/mismatched
+  delivery, outbox full, NATS outage/recovery, unavailable event payload) with
+  realistic ntfy headers/body; never include description text.
+- Add bounded best-effort notification dispatcher, `notify_failed` /
+  `notify_dropped` logs, and a `just notify-test` command that sends a real
+  sample notification through production formatting and sender code.
+- Support selecting every notification type in `just notify-test` via `--type`
+  or `--list`, with offline tests capturing each realistic request.
+- Update config example, docs, tests, and offline coverage.
+
+## i003 — Event v3 and optional NATS delivery (completed)
 
 - Normalize the event v3 contract: UTC RFC 3339 timestamps, structured plural
   `locations`, `work_mode`, `canonical_url`, `apply_url`, `extra`, explicit

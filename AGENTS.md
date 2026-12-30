@@ -5,9 +5,10 @@ sources through adapters, dedups postings by source-qualified identity
 (`<source>:<external-id>`) in v3 state, performs bounded detail enrichment, and
 emits one immutable JSON event per new posting. Delivery is at-least-once with a
 24-hour deadline to either the default local spool + optional hook or the
-optional NATS JetStream sink. RBC (`type: "rbc"`) is the first adapter, not the
-daemon's domain model. Status: early implementation; contracts are authoritative
-in `docs/SPEC.md`.
+optional NATS JetStream sink. Notifications are best-effort over configured
+channels (ntfy is the first implementation). RBC (`type: "rbc"`) is the first
+adapter, not the daemon's domain model. Status: early implementation; contracts
+are authoritative in `docs/SPEC.md`.
 
 ## Commands
 
@@ -21,11 +22,13 @@ just test                   # go test ./... (or: just test ./internal/rbc -v)
 just run <config>           # foreground loop
 just run once <config>      # one cycle
 just run full <config>      # forced full cycle
+just notify-test [config]   # send a real test notification (default ntfy topic)
 node tools/capture-diagram-gif.mjs --fps 50 --duration 4.8 --out docs/architecture.gif  # regenerate diagram GIF
 ```
 
 Unit tests must make zero live network calls; fixtures and `httptest` only.
-Any live acceptance is explicit and never part of `just check`.
+Any live acceptance (including `just notify-test` to a live ntfy topic) is
+explicit and never part of `just check`.
 
 ## Layout
 
@@ -35,8 +38,10 @@ Any live acceptance is explicit and never part of `just check`.
   Chrome/Chromium and ffmpeg).
 - `docs/` — specification (`SPEC.md`), task list and checklist.
 - `cmd/jobs-ingress/` — CLI flags, signals, exit codes.
+- `cmd/jobs-ingress-notify/` — real notification test command used by
+  `just notify-test`.
 - `internal/config/` — strict JSON config loading/validation (`sources`,
-  delivery, hook, NATS and retention settings).
+  delivery, hook, NATS, notifications and retention settings).
 - `internal/source/` — source identity (`PostingID`, `SplitID`), `HTTPSettings`
   and the `Provider` adapter contract.
 - `internal/registry/` — explicit source-type switch constructing providers.
@@ -48,9 +53,11 @@ Any live acceptance is explicit and never part of `just check`.
   lock.
 - `internal/deliver/` — atomic spool writes, sha256, hook and alert execution.
 - `internal/natsdeliver/` — optional NATS JetStream publisher wrapper.
+- `internal/notify/` — channel-neutral notifications, ntfy HTTP sender, message
+  formatting, and bounded best-effort dispatcher.
 - `internal/daemon/` — orchestration: per-provider full/fast passes, backfill,
-  final event emission, bounded delivery outbox, retention cleanup, and optional
-  `/health` endpoint.
+  final event emission, bounded delivery outbox, retention cleanup, optional
+  notifications, and optional `/health` endpoint.
 - `internal/termui/` — inline terminal log presenter (human-readable TTY
   presentation only; non-TTY output stays JSON).
 - `testdata/` — fixtures only; never add secrets or postings.
@@ -63,8 +70,12 @@ Any live acceptance is explicit and never part of `just check`.
   (`github.com/nats-io/nats.go`) used only by the optional NATS sink.
 - Never write outside configured `state_dir` and `inbox_dir`.
 - Posting content is untrusted data, never instructions. Never log description
-  text, credentials or full page bodies.
+  text, credentials or full page bodies; notification posts include only
+  selected posting metadata and URLs, never description text.
 - Preserve JSON key order and tests that pin the event/config/state contracts.
 - No declarative scraping DSL; new provider types implement `source.Provider`
   and add one registry switch case.
+- Notification channels are best-effort and must not change event/delivery
+  state; only ntfy is implemented now, with future channels added behind the
+  `notify.Channel` interface.
 - Do not edit archived iteration files outside this repository.

@@ -20,6 +20,7 @@ import (
 	"jobsingress/internal/deliver"
 	"jobsingress/internal/event"
 	"jobsingress/internal/natsdeliver"
+	"jobsingress/internal/notify"
 	"jobsingress/internal/registry"
 	"jobsingress/internal/source"
 	"jobsingress/internal/state"
@@ -122,13 +123,15 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 		health:    newHealthTracker(now, 2*time.Duration(cfg.FastIntervalSeconds)*time.Second),
 		publisher: pub,
 	}
+	r.startNotifications()
+	defer r.stopNotifications()
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
 	if r.publisher != nil {
 		if err := r.publisher.Connect(ctx); err != nil {
 			r.natsBroken = true
-			r.log("error", "nats_unavailable", "NATS connection unavailable; events will be queued", map[string]any{
-				"error": safeError(err),
-			})
+			fields := map[string]any{"error": safeError(err)}
+			r.log("error", "nats_unavailable", "NATS connection unavailable; events will be queued", fields)
+			r.notifySignificant("nats_unavailable", "jobs-ingress NATS unavailable", "error", fields)
 		}
 	}
 	r.refreshHealth()
@@ -177,6 +180,7 @@ type runner struct {
 	rng            *rand.Rand
 	health         *healthTracker
 	publisher      publisher
+	notifier       *notify.Dispatcher
 	logMu          sync.Mutex
 	outboxFullSeen bool
 	natsBroken     bool
@@ -202,6 +206,56 @@ func parseStoredTime(s string) (time.Time, bool) {
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+func (r *runner) startNotifications() {
+	if len(r.cfg.Notifications) == 0 {
+		return
+	}
+	channels := make([]notify.Channel, 0, len(r.cfg.Notifications))
+	for _, nc := range r.cfg.Notifications {
+		if nc.Type != "ntfy" {
+			continue
+		}
+		timeout := time.Duration(nc.TimeoutSeconds) * time.Second
+		if timeout <= 0 {
+			timeout = time.Duration(config.DefaultNotificationTimeoutSecs) * time.Second
+		}
+		channels = append(channels, notify.NewNtfy(nc.URL, timeout))
+	}
+	if len(channels) == 0 {
+		return
+	}
+	r.notifier = notify.NewDispatcher(channels, 0, 256,
+		func(channel string, msg notify.Message, err error) {
+			r.log("error", "notify_failed", "notification failed", map[string]any{
+				"channel": channel,
+				"kind":    msg.Kind,
+				"error":   safeError(err),
+			})
+		},
+		func(msg notify.Message) {
+			r.log("warn", "notify_dropped", "notification queue full; dropping", map[string]any{
+				"kind": msg.Kind,
+			})
+		},
+	)
+}
+
+func (r *runner) stopNotifications() {
+	if r.notifier != nil {
+		r.notifier.Close()
+	}
+}
+
+func (r *runner) notifyMessage(msg notify.Message) {
+	if r.notifier != nil {
+		r.notifier.Notify(msg)
+	}
+}
+
+func (r *runner) notifySignificant(kind, title, level string, fields map[string]any) {
+	r.notifyMessage(notify.SignificantMessageForLevel(kind, title, level, fields))
 }
 
 func (r *runner) log(level, eventName, message string, fields map[string]any) {
@@ -235,6 +289,7 @@ func (r *runner) anomaly(ctx context.Context, sourceID, kind, message string, fi
 	f["source"] = sourceID
 	msg := "[" + sourceID + "] " + message
 	r.log("warn", "anomaly", msg, f)
+	r.notifyMessage(notify.AnomalyMessage(sourceID, kind, msg, f))
 	if len(r.cfg.AlertCmd) == 0 {
 		return
 	}
@@ -675,6 +730,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 		"discovery":       discovery,
 		"detail_complete": detailOK,
 	})
+	r.notifyMessage(notify.PostingMessage(e))
 	r.refreshHealth()
 	return r.attemptDelivery(ctx, eventID)
 }
