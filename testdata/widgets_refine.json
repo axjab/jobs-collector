@@ -1,0 +1,28 @@
+{
+  "refineSearch": {
+    "status": 200,
+    "totalHits": 2,
+    "data": {
+      "jobs": [
+        {
+          "reqId": "R-0000195394",
+          "jobId": "R-0000195394",
+          "title": "Director, Transaction Services",
+          "location": "TORONTO, Ontario, Canada",
+          "cityStateCountry": "TORONTO, Ontario, Canada",
+          "postedDate": "2026-12-01T00:00:00.000+0000",
+          "jobSeqNo": "RBCAA0088R0000195394EXTERNALENCA"
+        },
+        {
+          "reqId": "R-0000122857",
+          "jobId": "R-0000122857",
+          "title": "Banking Advisor",
+          "location": "",
+          "cityStateCountry": "OTTAWA, Ontario, Canada",
+          "postedDate": "2026-05-01T00:00:00.000+0000",
+          "jobSeqNo": "RBCAA0088R0000122857EXTERNALENCA"
+        }
+      ]
+    }
+  }
+}
