@@ -21,7 +21,7 @@
   "nats_creds_file": "",
   "nats_publish_timeout_seconds": 5,
   "alert_cmd": [],
-  "health_addr": "",
+  "health_addr": "127.0.0.1:8080",
   "sources": [
     {
       "id": "rbc",
