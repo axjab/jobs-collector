@@ -20,6 +20,7 @@ just test                   # go test ./... (or: just test ./internal/rbc -v)
 just run <config>           # foreground loop
 just run once <config>      # one cycle
 just run full <config>      # forced full cycle
+node tools/capture-diagram-gif.mjs --fps 50 --duration 4.8 --out docs/architecture.gif  # regenerate diagram GIF
 ```
 
 Unit tests must make zero live network calls; fixtures and `httptest` only.
@@ -27,7 +28,10 @@ Any live acceptance is explicit and never part of `just check`.
 
 ## Layout
 
-- `justfile` — command center; `tools/` — check and run scripts.
+- `justfile` — command center; `tools/` — check/run scripts plus
+  `capture-diagram-gif.mjs` (deterministic live-HTML capture of
+  `docs/daemon-architecture.html` to `docs/architecture.gif`; needs
+  Chrome/Chromium and ffmpeg).
 - `docs/` — specification (`SPEC.md`), task list and checklist.
 - `cmd/jobs-ingress/` — CLI flags, signals, exit codes.
 - `internal/config/` — strict JSON config loading/validation (`sources` list).
