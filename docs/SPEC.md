@@ -112,7 +112,7 @@ jobs-ingress --config <path> [--once] [--full]
   NATS stream incompatibility); 2 usage error.
 - Single instance: non-blocking `flock` on `{state_dir}/lock`.
 
-## Config (JSON, unknown fields rejected)
+-## Config (JSON with `JOBS_INGRESS_*` env overrides, unknown fields rejected)
 
 ```json
 {
@@ -184,6 +184,18 @@ contain `type` (currently only `"ntfy"`), optional `url` (must be an absolute
 `http://`/`https://` URL; empty defaults to the ntfy topic), and optional
 `timeout_seconds` (default 10, must be positive). Explicit `"notifications": []`
 disables notifications; omitting the field enables the default ntfy channel.
+
+After JSON decoding and before defaults and validation, `config.Load` applies
+environment overrides for any top-level config key whose variable
+`JOBS_INGRESS_<UPPER_JSON_KEY>` is present (for example `state_dir` →
+`JOBS_INGRESS_STATE_DIR`, `nats_url` → `JOBS_INGRESS_NATS_URL`, `health_addr` →
+`JOBS_INGRESS_HEALTH_ADDR`). Strings are taken verbatim (an empty
+`JOBS_INGRESS_HEALTH_ADDR` disables `/health`); integers must be base-10;
+booleans use Go `strconv.ParseBool` syntax; list fields (`hook_cmd`,
+`alert_cmd`, `sources`) must be JSON arrays. Environment values take precedence
+over the JSON file, then defaults and all validation rules apply unchanged;
+invalid environment values fail config load with the variable name. Unknown
+`JOBS_INGRESS_*` variables are ignored. The config file is still required.
 
 ## Source configuration and adapter contract
 

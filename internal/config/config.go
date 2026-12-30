@@ -99,6 +99,9 @@ func Load(path string) (Config, error) {
 		}
 		return cfg, fmt.Errorf("config: %w", err)
 	}
+	if err := applyEnvOverrides(&cfg); err != nil {
+		return cfg, err
+	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return cfg, err

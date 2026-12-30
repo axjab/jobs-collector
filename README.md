@@ -71,6 +71,15 @@ for one hour (`notify_anomaly_cooldown_seconds`), and the recurring
 `count_mismatch` warning is notification-silent unless `notify_count_mismatch`
 is set to `true`.
 
+Every top-level config key can be overridden with an environment variable named
+`JOBS_INGRESS_` plus the upper-cased JSON key: `state_dir` →
+`JOBS_INGRESS_STATE_DIR`, `nats_url` → `JOBS_INGRESS_NATS_URL`, `health_addr` →
+`JOBS_INGRESS_HEALTH_ADDR`. Environment values take precedence over the config
+file and are validated on load; an empty value disables `health_addr`. List
+fields (`hook_cmd`, `alert_cmd`, `sources`) take JSON arrays, for example
+`JOBS_INGRESS_HOOK_CMD='["/usr/local/bin/notify"]'`. Unrelated
+`JOBS_INGRESS_*` variables are ignored, and `--config` remains required.
+
 ## Development
 
 Unit tests use `testdata/` fixtures and `httptest` only; they make zero live
