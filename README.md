@@ -80,6 +80,12 @@ fields (`hook_cmd`, `alert_cmd`, `sources`) take JSON arrays, for example
 `JOBS_INGRESS_HOOK_CMD='["/usr/local/bin/notify"]'`. Unrelated
 `JOBS_INGRESS_*` variables are ignored, and `--config` remains required.
 
+For secrets, any of those variables can be supplied from a file instead by
+setting its `_FILE` companion, such as `JOBS_INGRESS_NATS_URL_FILE` or a future
+`JOBS_INGRESS_NOTIFICATION_URI_FILE`. The file content becomes the value with
+trailing CR/LF removed. Setting both `VAR` and `VAR_FILE` is an error, and
+unreadable files fail config load.
+
 ## Development
 
 Unit tests use `testdata/` fixtures and `httptest` only; they make zero live

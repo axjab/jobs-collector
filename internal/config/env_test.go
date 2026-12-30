@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -116,6 +118,79 @@ func TestLoadEnvLeavesDefaultsAndUnsetFields(t *testing.T) {
 	}
 	if cfg.NatsStream != DefaultNatsStream || cfg.DeliveryMode != "spool" {
 		t.Fatalf("defaults unexpectedly changed: %+v", cfg)
+	}
+}
+
+func writeEnvFile(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(p, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadEnvFileOverrides(t *testing.T) {
+	t.Setenv("JOBS_INGRESS_DELIVERY_MODE", "nats")
+	t.Setenv("JOBS_INGRESS_NATS_URL_FILE", writeEnvFile(t, "nats://user:pass@127.0.0.1:4222\r\n"))
+	t.Setenv("JOBS_INGRESS_HEALTH_ADDR_FILE", writeEnvFile(t, "127.0.0.1:9191\n"))
+	t.Setenv("JOBS_INGRESS_FAST_INTERVAL_SECONDS_FILE", writeEnvFile(t, "33\n"))
+	cfg, err := Load(writeTemp(t, validConfig))
+	if err != nil {
+		t.Fatalf("Load with *_FILE overrides: %v", err)
+	}
+	if cfg.NatsURL != "nats://user:pass@127.0.0.1:4222" {
+		t.Fatalf("NatsURL = %q, want trimmed file value", cfg.NatsURL)
+	}
+	if cfg.HealthAddr != "127.0.0.1:9191" {
+		t.Fatalf("HealthAddr = %q, want file value", cfg.HealthAddr)
+	}
+	if cfg.FastIntervalSeconds != 33 {
+		t.Fatalf("FastIntervalSeconds = %d, want 33", cfg.FastIntervalSeconds)
+	}
+}
+
+func TestLoadEnvFileEmptyOverrides(t *testing.T) {
+	withHealth := strings.Replace(validConfig, `"alert_cmd": [],`,
+		`"alert_cmd": [],`+"\n  "+`"health_addr": "127.0.0.1:8080",`, 1)
+	t.Setenv("JOBS_INGRESS_HEALTH_ADDR_FILE", writeEnvFile(t, "\n"))
+	cfg, err := Load(writeTemp(t, withHealth))
+	if err != nil {
+		t.Fatalf("Load with empty health_addr file: %v", err)
+	}
+	if cfg.HealthAddr != "" {
+		t.Fatalf("HealthAddr = %q, want empty file override", cfg.HealthAddr)
+	}
+}
+
+func TestLoadEnvFileErrors(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing-secret")
+	cases := []struct {
+		name    string
+		env     string
+		value   string
+		wantErr string
+	}{
+		{"missing file", "JOBS_INGRESS_NATS_URL_FILE", missing, "JOBS_INGRESS_NATS_URL_FILE"},
+		{"empty path", "JOBS_INGRESS_NATS_URL_FILE", "", "must be a non-empty file path"},
+		{"directory path", "JOBS_INGRESS_NATS_URL_FILE", t.TempDir(), "JOBS_INGRESS_NATS_URL_FILE"},
+		{"invalid value from file", "JOBS_INGRESS_FAST_INTERVAL_SECONDS_FILE", writeEnvFile(t, "abc\n"), "JOBS_INGRESS_FAST_INTERVAL_SECONDS_FILE must be a base-10 integer"},
+		{"conflicts with direct value", "JOBS_INGRESS_NATS_URL_FILE", writeEnvFile(t, "nats://127.0.0.1:4222\n"), "JOBS_INGRESS_NATS_URL and JOBS_INGRESS_NATS_URL_FILE are mutually exclusive"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "conflicts with direct value" {
+				t.Setenv("JOBS_INGRESS_NATS_URL", "nats://127.0.0.1:4222")
+			}
+			t.Setenv(tc.env, tc.value)
+			_, err := Load(writeTemp(t, validConfig))
+			if err == nil {
+				t.Fatalf("Load succeeded, want error containing %q", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %q, want substring %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 

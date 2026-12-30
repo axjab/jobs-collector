@@ -197,6 +197,13 @@ over the JSON file, then defaults and all validation rules apply unchanged;
 invalid environment values fail config load with the variable name. Unknown
 `JOBS_INGRESS_*` variables are ignored. The config file is still required.
 
+Each `JOBS_INGRESS_<UPPER_JSON_KEY>` value may instead be supplied from a file
+whose path is in `JOBS_INGRESS_<UPPER_JSON_KEY>_FILE` (for example
+`JOBS_INGRESS_NATS_URL_FILE` or a secret-backed notification URI file). File
+contents are used as the value with trailing CR/LF bytes removed; read failures
+fail config load naming the `_FILE` variable. Setting both the direct variable
+and its `_FILE` companion is an error.
+
 ## Source configuration and adapter contract
 
 ```go
