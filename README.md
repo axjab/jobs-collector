@@ -1,5 +1,7 @@
 # jobs-ingress
 
+<iframe src="docs/daemon-architecture.html" title="jobs-ingress daemon architecture diagram" width="100%" height="760"></iframe>
+
 Watch configured job sources through small Go adapters, dedup postings by
 source-qualified identity (`<source>:<external-id>`), enrich from detail pages,
 and deliver one JSON event per new posting atomically to a spool inbox before
@@ -46,12 +48,6 @@ only inside those two directories. Set `health_addr` (for example
 `127.0.0.1:8080`) to enable the opt-in `GET /health` heartbeat; leave it empty to
 disable it. Add more providers under `sources` with registered adapter types
 (`rbc` today).
-
-## Architecture
-
-[Animated system architecture diagram](docs/daemon-architecture.html) — open in a
-browser for the live motion view (GitHub strips scripts from Markdown, so the
-interactive HTML is linked rather than inlined).
 
 ## Development
 
