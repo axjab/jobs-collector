@@ -323,7 +323,10 @@ shut down during daemon exit; `Serve` and shutdown errors log
 `health_listening` with the bound `addr`. The server uses a 5 s header read
 timeout and a 5 s graceful shutdown.
 
-Exact route `GET /health` (other paths 404; other methods 405 with `Allow: GET`).
+Exact route `GET /` returns 200 with the static plain-text `jobs-ingress`,
+`ʕ•ᴥ•ʔ`, and `Probe: GET /health` page (`Content-Type: text/plain; charset=utf-8`);
+exact route `GET /health` returns the JSON states below; other paths 404 and
+non-GET methods on both routes return 405 with `Allow: GET`.
 Responses are JSON plus newline with `Content-Type: application/json` and
 `Cache-Control: no-store`:
 

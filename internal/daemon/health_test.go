@@ -145,6 +145,39 @@ func TestHealthEndpointLifecycle(t *testing.T) {
 		t.Fatalf("before first cycle = %d %+v, want 503 starting null", code, body)
 	}
 
+	rootResp, err := client.Get(baseURL + "/")
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	rootRaw, err := io.ReadAll(rootResp.Body)
+	rootResp.Body.Close()
+	if err != nil {
+		t.Fatalf("read /: %v", err)
+	}
+	const wantRoot = "jobs-ingress\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
+	if rootResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / status = %d, want 200", rootResp.StatusCode)
+	}
+	if ct := rootResp.Header.Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+		t.Fatalf("GET / Content-Type = %q, want text/plain; charset=utf-8", ct)
+	}
+	if string(rootRaw) != wantRoot {
+		t.Fatalf("GET / body = %q, want %q", rootRaw, wantRoot)
+	}
+
+	postRoot, err := client.Post(baseURL+"/", "text/plain", nil)
+	if err != nil {
+		t.Fatalf("POST /: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, postRoot.Body)
+	postRoot.Body.Close()
+	if postRoot.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST / status = %d, want 405", postRoot.StatusCode)
+	}
+	if allow := postRoot.Header.Get("Allow"); allow != "GET" {
+		t.Fatalf("POST / Allow = %q, want GET", allow)
+	}
+
 	notFound, err := client.Get(baseURL + "/unknown")
 	if err != nil {
 		t.Fatalf("GET unknown path: %v", err)

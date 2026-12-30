@@ -83,6 +83,7 @@ func runWithProviders(ctx context.Context, cfg config.Config, providers map[stri
 	if cfg.HealthAddr != "" {
 		mux := http.NewServeMux()
 		mux.Handle("/health", r.health)
+		mux.HandleFunc("/{$}", serveHealthIndex)
 		srv, err := startHealthServer(cfg.HealthAddr, mux, func(err error) {
 			r.log("error", "health_server_failed", "health server failed", map[string]any{"error": err.Error()})
 		})

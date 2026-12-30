@@ -33,6 +33,18 @@ type healthResponse struct {
 	LastSuccessAt *string `json:"last_success_at"`
 }
 
+const healthIndexText = "jobs-ingress\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
+
+func serveHealthIndex(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	_, _ = fmt.Fprint(w, healthIndexText)
+}
+
 func (h *healthTracker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
