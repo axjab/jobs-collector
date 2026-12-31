@@ -1,9 +1,10 @@
-# jobs-ingress example configuration.
+# jobs-collector example configuration.
 # YAML (.yaml or .yml) is canonical; .json is also accepted by suffix.
 
 # Runtime paths and polling.
-state_dir: /var/lib/jobs-ingress
-inbox_dir: /var/lib/jobs-ingress/inbox
+state_dir: /home/forge/src/jobs-collector/tmp
+inbox_dir: /home/forge/src/jobs-collector/tmp/inbox
+
 user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 fast_interval_seconds: 45
 full_interval_seconds: 3600
@@ -45,7 +46,7 @@ sources:
       slices:
         - name: ottawa-gatineau
           selected_fields:
-            city: [OTTAWA, GATINEAU]
+            city: [OTTAWA]
         - name: keywords-example
           keywords: analyst
   - id: scotiabank
