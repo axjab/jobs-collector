@@ -12,7 +12,7 @@ func title(s string) event.Posting {
 }
 
 func cond(field, token string) config.FilterCondition {
-	return config.FilterCondition{Field: field, ContainsAny: []string{token}}
+	return config.FilterCondition{Field: field, Containing: []string{token}}
 }
 
 func TestMatches(t *testing.T) {
@@ -163,7 +163,7 @@ func TestMatches(t *testing.T) {
 			name: "regex metacharacters are literal",
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{
-					{Field: config.FilterFieldTitle, ContainsAny: []string{"c++", "a.b"}},
+					{Field: config.FilterFieldTitle, Containing: []string{"c++", "a.b"}},
 				},
 			},
 			posting: title("Senior A.B Developer"),
@@ -173,7 +173,7 @@ func TestMatches(t *testing.T) {
 			name: "regex dot does not wildcard",
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{
-					{Field: config.FilterFieldTitle, ContainsAny: []string{"a.b"}},
+					{Field: config.FilterFieldTitle, Containing: []string{"a.b"}},
 				},
 			},
 			posting: title("Senior aXb Developer"),

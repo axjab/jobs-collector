@@ -162,13 +162,10 @@ health:
   addr: "127.0.0.1:8080"
 filter:
   include:
-    - field: location
-      contains_any: [ottawa, gatineau]
-    - field: title
-      contains_any: [analyst]
+    - { field: location, containing: [ottawa, gatineau] }
+    - { field: title, containing: [analyst] }
   exclude:
-    - field: title
-      contains_any: [manager]
+    - { field: title, containing: [manager] }
 sources:
   - id: rbc
     type: rbc
@@ -217,7 +214,7 @@ warn at daemon startup. Each condition is a mapping with `field` plus exactly
 one matcher:
 
 - Text fields `title`, `company`, `description_text`, and `location` require
-  `contains_any`: a non-empty list of non-empty substring tokens (tokens that
+  `containing`: a non-empty list of non-empty substring tokens (tokens that
   are empty or whitespace-only are rejected; accepted tokens keep their exact
   bytes and are lowercased for matching).
 - `work_mode` requires `one_of`: a non-empty list of exact lowercase
@@ -487,7 +484,7 @@ Evaluation order is include matching followed by exclusion checking:
 - Conditions within each list are ORed. Exclusion checks apply after include
   matching; any matching `exclude` condition wins over an allow match (deny wins
   over allow).
-- Text matching (`contains_any`) is Unicode case-insensitive substring via
+- Text matching (`containing`) is Unicode case-insensitive substring via
   `strings.ToLower` only: no regex, no glob, no accent folding, and accepted
   tokens are not trimmed. `title`, `company`, and `description_text` test that
   posting field; null never matches.

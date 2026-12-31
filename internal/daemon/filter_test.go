@@ -22,10 +22,10 @@ import (
 func titleFilter(allow, exclude []string) config.FilterConfig {
 	var fc config.FilterConfig
 	if len(allow) > 0 {
-		fc.Include = []config.FilterCondition{{Field: config.FilterFieldTitle, ContainsAny: allow}}
+		fc.Include = []config.FilterCondition{{Field: config.FilterFieldTitle, Containing: allow}}
 	}
 	if len(exclude) > 0 {
-		fc.Exclude = []config.FilterCondition{{Field: config.FilterFieldTitle, ContainsAny: exclude}}
+		fc.Exclude = []config.FilterCondition{{Field: config.FilterFieldTitle, Containing: exclude}}
 	}
 	return fc
 }

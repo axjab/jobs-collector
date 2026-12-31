@@ -131,12 +131,12 @@ func TestLoadFilterYAML(t *testing.T) {
 		`filter:
   include:
     - field: location
-      contains_any: [ottawa, gatineau]
+      containing: [ottawa, gatineau]
     - field: work_mode
       one_of: [remote]
   exclude:
     - field: title
-      contains_any: [manager]
+      containing: [manager]
 sources:
 `, 1)
 	cfg, err := Load(writeTempYAML(t, ".yaml", content))
@@ -145,15 +145,15 @@ sources:
 	}
 	if len(cfg.Filter.Include) != 2 ||
 		cfg.Filter.Include[0].Field != FilterFieldLocation ||
-		len(cfg.Filter.Include[0].ContainsAny) != 2 ||
+		len(cfg.Filter.Include[0].Containing) != 2 ||
 		cfg.Filter.Include[1].Field != FilterFieldWorkMode ||
 		len(cfg.Filter.Include[1].OneOf) != 1 || cfg.Filter.Include[1].OneOf[0] != "remote" {
 		t.Fatalf("filter include = %+v", cfg.Filter.Include)
 	}
 	if len(cfg.Filter.Exclude) != 1 ||
 		cfg.Filter.Exclude[0].Field != FilterFieldTitle ||
-		len(cfg.Filter.Exclude[0].ContainsAny) != 1 ||
-		cfg.Filter.Exclude[0].ContainsAny[0] != "manager" {
+		len(cfg.Filter.Exclude[0].Containing) != 1 ||
+		cfg.Filter.Exclude[0].Containing[0] != "manager" {
 		t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
 	}
 
@@ -161,7 +161,7 @@ sources:
 		`filter:
   include:
     - field: title
-      contains_any: [analyst]
+      containing: [analyst]
   exclude: null
 sources:
 `, 1)
@@ -182,7 +182,7 @@ sources:
 		`filter:
   exclude:
     - field: title
-      contains_any: [manager]
+      containing: [manager]
 sources:
 `, 1)
 	excludeCfg, err := Load(writeTempYAML(t, ".yaml", excludeOnly))
@@ -199,7 +199,7 @@ func TestYAMLFilterRejectsDuplicateKeys(t *testing.T) {
 		`filter:
   include:
     - field: title
-      contains_any: [analyst]
+      containing: [analyst]
       field: company
 sources:
 `, 1)

@@ -146,12 +146,12 @@ func withFilter(raw string) string {
 }
 
 func TestLoadFilter(t *testing.T) {
-	cfg, err := Load(writeTemp(t, withFilter(`{"include":[{"field":"title","contains_any":["ANALYST"]}],"exclude":[{"field":"work_mode","one_of":["remote"]}]}`)))
+	cfg, err := Load(writeTemp(t, withFilter(`{"include":[{"field":"title","containing":["ANALYST"]}],"exclude":[{"field":"work_mode","one_of":["remote"]}]}`)))
 	if err != nil {
 		t.Fatalf("Load filter: %v", err)
 	}
 	if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldTitle ||
-		len(cfg.Filter.Include[0].ContainsAny) != 1 || cfg.Filter.Include[0].ContainsAny[0] != "ANALYST" {
+		len(cfg.Filter.Include[0].Containing) != 1 || cfg.Filter.Include[0].Containing[0] != "ANALYST" {
 		t.Fatalf("filter include = %+v", cfg.Filter.Include)
 	}
 	if len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldWorkMode ||
@@ -166,11 +166,11 @@ func TestLoadFilter(t *testing.T) {
 		raw           string
 		explicitEmpty bool
 	}{
-		"omitted exclusions":        {`{"include":[{"field":"title","contains_any":["analyst"]}]}`, false},
-		"null exclusions":           {`{"include":[{"field":"title","contains_any":["analyst"]}],"exclude":null}`, false},
-		"empty exclusions":          {`{"include":[{"field":"title","contains_any":["analyst"]}],"exclude":[]}`, false},
-		"whitespace token mid":      {`{"include":[{"field":"title","contains_any":[" analyst "]}]}`, false},
-		"exclude only":              {`{"exclude":[{"field":"title","contains_any":["manager"]}]}`, false},
+		"omitted exclusions":        {`{"include":[{"field":"title","containing":["analyst"]}]}`, false},
+		"null exclusions":           {`{"include":[{"field":"title","containing":["analyst"]}],"exclude":null}`, false},
+		"empty exclusions":          {`{"include":[{"field":"title","containing":["analyst"]}],"exclude":[]}`, false},
+		"whitespace token mid":      {`{"include":[{"field":"title","containing":[" analyst "]}]}`, false},
+		"exclude only":              {`{"exclude":[{"field":"title","containing":["manager"]}]}`, false},
 		"empty object":              {`{}`, true},
 		"null filter":               {`null`, true},
 		"empty include and exclude": {`{"include":[],"exclude":[]}`, true},
@@ -201,25 +201,25 @@ func TestLoadRejectsInvalidFilter(t *testing.T) {
 		raw  string
 	}{
 		{"wrong filter type", `[]`},
-		{"unknown filter key", `{"include":[{"field":"title","contains_any":["analyst"]}],"bogus":1}`},
-		{"unknown field", `{"include":[{"field":"bogus","contains_any":["x"]}]}`},
-		{"unknown field in exclusion", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"bogus","contains_any":["y"]}]}`},
-		{"unknown condition key", `{"include":[{"field":"title","contains_any":["x"],"bogus":1}]}`},
-		{"unknown exclusion condition key", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"title","contains_any":["y"],"bogus":1}]}`},
-		{"both matchers", `{"include":[{"field":"title","contains_any":["x"],"one_of":["remote"]}]}`},
+		{"unknown filter key", `{"include":[{"field":"title","containing":["analyst"]}],"bogus":1}`},
+		{"unknown field", `{"include":[{"field":"bogus","containing":["x"]}]}`},
+		{"unknown field in exclusion", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"bogus","containing":["y"]}]}`},
+		{"unknown condition key", `{"include":[{"field":"title","containing":["x"],"bogus":1}]}`},
+		{"unknown exclusion condition key", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"title","containing":["y"],"bogus":1}]}`},
+		{"both matchers", `{"include":[{"field":"title","containing":["x"],"one_of":["remote"]}]}`},
 		{"no matcher", `{"include":[{"field":"title"}]}`},
 		{"text field with one_of", `{"include":[{"field":"title","one_of":["remote"]}]}`},
-		{"work mode with contains_any", `{"include":[{"field":"work_mode","contains_any":["remote"]}]}`},
-		{"empty token list", `{"include":[{"field":"title","contains_any":[]}]}`},
-		{"empty token", `{"include":[{"field":"title","contains_any":[""]}]}`},
-		{"whitespace token", `{"include":[{"field":"title","contains_any":["   \t"]}]}`},
+		{"work mode with containing", `{"include":[{"field":"work_mode","containing":["remote"]}]}`},
+		{"empty token list", `{"include":[{"field":"title","containing":[]}]}`},
+		{"empty token", `{"include":[{"field":"title","containing":[""]}]}`},
+		{"whitespace token", `{"include":[{"field":"title","containing":["   \t"]}]}`},
 		{"unknown work mode", `{"include":[{"field":"work_mode","one_of":["bogus"]}]}`},
 		{"uppercase work mode", `{"include":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
-		{"exclusion wrong matcher", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"title","one_of":["remote"]}]}`},
-		{"exclusion work mode wrong matcher", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"work_mode","contains_any":["remote"]}]}`},
-		{"exclusion unknown work mode", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"work_mode","one_of":["bogus"]}]}`},
-		{"exclusion uppercase work mode", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
-		{"exclusion empty token", `{"include":[{"field":"title","contains_any":["x"]}],"exclude":[{"field":"title","contains_any":[""]}]}`},
+		{"exclusion wrong matcher", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"title","one_of":["remote"]}]}`},
+		{"exclusion work mode wrong matcher", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"work_mode","containing":["remote"]}]}`},
+		{"exclusion unknown work mode", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"work_mode","one_of":["bogus"]}]}`},
+		{"exclusion uppercase work mode", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
+		{"exclusion empty token", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"title","containing":[""]}]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

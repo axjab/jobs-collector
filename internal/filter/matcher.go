@@ -64,8 +64,8 @@ func compileConditions(conds []config.FilterCondition) []compiledCondition {
 		}
 		switch cc.kind {
 		case fieldTitle, fieldCompany, fieldDescription, fieldLocation:
-			cc.tokens = make([]string, len(c.ContainsAny))
-			for i, tok := range c.ContainsAny {
+			cc.tokens = make([]string, len(c.Containing))
+			for i, tok := range c.Containing {
 				cc.tokens[i] = strings.ToLower(tok)
 			}
 		case fieldWorkMode:

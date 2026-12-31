@@ -55,15 +55,11 @@ Optional top-level `filter`. Omitted = match everything (current behavior).
 ```yaml
 filter:
   include:
-    - field: location
-      contains_any: [ottawa, gatineau]
-    - field: work_mode
-      one_of: [remote]
-    - field: title
-      contains_any: [analyst]
+    - { field: location, containing: [ottawa, gatineau] }
+    - { field: work_mode, one_of: [remote] }
+    - { field: title, containing: [analyst] }
   exclude:
-    - field: title
-      contains_any: [manager]
+    - { field: title, containing: [manager] }
 ```
 
 - `include` and `exclude` are optional condition lists. With `include`
@@ -73,7 +69,7 @@ filter:
 - An explicitly empty filter (`filter: {}` or `filter: null`) is valid, matches
   every posting, and logs `filter_empty` at warn at daemon startup.
 - Condition forms (YAML mappings):
-  - `{field: <text-field>, contains_any: [<non-empty strings>]}`
+  - `{field: <text-field>, containing: [<non-empty strings>]}`
   - `{field: work_mode, one_of: [<subset of onsite|hybrid|remote>]}`
 - Text fields: `title`, `company`, `description_text`, `location`.
 - Validation (strict YAML decoding like the existing config loader): reject

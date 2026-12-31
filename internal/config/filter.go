@@ -26,11 +26,11 @@ type FilterConfig struct {
 }
 
 // FilterCondition is one allow or exclusion predicate. Text fields use
-// contains_any; work_mode uses one_of.
+// containing; work_mode uses one_of.
 type FilterCondition struct {
-	Field       string   `json:"field"`
-	ContainsAny []string `json:"contains_any,omitempty"`
-	OneOf       []string `json:"one_of,omitempty"`
+	Field      string   `json:"field"`
+	Containing []string `json:"containing,omitempty"`
+	OneOf      []string `json:"one_of,omitempty"`
 }
 
 // UnmarshalJSON records that a filter block was explicitly supplied, including
@@ -78,29 +78,29 @@ func validateFilterConditions(conds []FilterCondition, path string) error {
 func validateFilterCondition(c FilterCondition, path string) error {
 	switch c.Field {
 	case FilterFieldTitle, FilterFieldCompany, FilterFieldDescription, FilterFieldLocation:
-		if c.ContainsAny == nil && c.OneOf == nil {
-			return fmt.Errorf("%s: must specify contains_any", path)
+		if c.Containing == nil && c.OneOf == nil {
+			return fmt.Errorf("%s: must specify containing", path)
 		}
-		if c.ContainsAny != nil && c.OneOf != nil {
-			return fmt.Errorf("%s: must specify only one of contains_any or one_of", path)
+		if c.Containing != nil && c.OneOf != nil {
+			return fmt.Errorf("%s: must specify only one of containing or one_of", path)
 		}
-		if c.ContainsAny == nil {
-			return fmt.Errorf("%s: field %q requires contains_any", path, c.Field)
+		if c.Containing == nil {
+			return fmt.Errorf("%s: field %q requires containing", path, c.Field)
 		}
-		if len(c.ContainsAny) == 0 {
-			return fmt.Errorf("%s.contains_any must be non-empty", path)
+		if len(c.Containing) == 0 {
+			return fmt.Errorf("%s.containing must be non-empty", path)
 		}
-		for j, tok := range c.ContainsAny {
+		for j, tok := range c.Containing {
 			if strings.TrimSpace(tok) == "" {
-				return fmt.Errorf("%s.contains_any[%d] must be a non-empty string", path, j)
+				return fmt.Errorf("%s.containing[%d] must be a non-empty string", path, j)
 			}
 		}
 	case FilterFieldWorkMode:
-		if c.ContainsAny == nil && c.OneOf == nil {
+		if c.Containing == nil && c.OneOf == nil {
 			return fmt.Errorf("%s: must specify one_of", path)
 		}
-		if c.ContainsAny != nil && c.OneOf != nil {
-			return fmt.Errorf("%s: must specify only one of contains_any or one_of", path)
+		if c.Containing != nil && c.OneOf != nil {
+			return fmt.Errorf("%s: must specify only one of containing or one_of", path)
 		}
 		if c.OneOf == nil {
 			return fmt.Errorf("%s: field %q requires one_of", path, c.Field)

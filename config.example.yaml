@@ -46,13 +46,10 @@ notifications:
 
 filter:
   include:
-    - field: location
-      contains_any: [ottawa, gatineau]
-    - field: title
-      contains_any: [analyst]
+    - { field: location, containing: [ottawa, gatineau] }
+    - { field: title, containing: [analyst] }
   exclude:
-    - field: title
-      contains_any: [manager]
+    - { field: title, containing: [manager] }
 
 sources:
   - id: rbc
