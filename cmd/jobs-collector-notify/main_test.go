@@ -73,19 +73,23 @@ func TestRunConfigUsesConfiguredNotificationURL(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	cfg := fmt.Sprintf(`state_dir: %q
-inbox_dir: %q
-user_agent: "Test/1.0"
-fast_interval_seconds: 45
-full_interval_seconds: 3600
-request_timeout_seconds: 20
-max_retries: 0
-detail_min_interval_ms: 0
-backfill_emit: false
+	cfg := fmt.Sprintf(`paths:
+  state_dir: %q
+  inbox_dir: %q
+polling:
+  fast_interval_seconds: 45
+  full_interval_seconds: 3600
+  backfill_emit: false
+http:
+  user_agent: "Test/1.0"
+  request_timeout_seconds: 20
+  max_retries: 0
+  detail_min_interval_ms: 0
 notifications:
-  - type: ntfy
-    url: %q
-    timeout_seconds: 2
+  channels:
+    - type: ntfy
+      url: %q
+      timeout_seconds: 2
 sources:
   - id: rbc
     type: rbc

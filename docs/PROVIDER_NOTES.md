@@ -67,8 +67,8 @@ The checked-in config.example.yaml includes both RBC and Scotiabank; sources
 have no enabled flag, so the example enables both live sites.
 
 Live acceptance on 2026-12-31 UTC (outside unit tests, ephemeral config with
-`delivery_mode:"spool"`, `backfill_emit:false`, `notifications:[]`,
-`hook_cmd:[]`, fresh state/inbox):
+`delivery.mode: "spool"`, `polling.backfill_emit: false`,
+`notifications.channels: []`, `delivery.hook.cmd: []`, fresh state/inbox):
 
 - `just run full <config>`: `full_pass` `discovery:"feed"`, `complete:true`,
   `backfill_done:true`, `jobs:1316`, `invalid_items:0`; baseline seeded with

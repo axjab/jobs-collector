@@ -48,7 +48,7 @@ Formatting and vetting are folded into `just check`; apply formatting with
 ```sh
 just check
 just build
-cp config.example.yaml config.yaml   # edit state_dir/inbox_dir to writable paths
+cp config.example.yaml config.yaml   # edit paths.state_dir/paths.inbox_dir to writable paths
 just run once config.yaml
 ```
 
@@ -57,47 +57,53 @@ remains accepted for compatibility. The format is selected by a case-sensitive
 filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
 any other suffix (including uppercase or none) is rejected.
 `config.example.yaml` targets `/home/forge/src/jobs-collector/tmp`; for a
-non-root local run, point `state_dir` and `inbox_dir` at a writable directory.
+non-root local run, point `paths.state_dir` and `paths.inbox_dir` at a writable
+directory.
 The daemon writes only inside those two directories. The default
-`delivery_mode: "spool"` writes
-atomic event files and optionally invokes `hook_cmd`; `hook_cmd: []` disables
-the hook. Set `delivery_mode: "nats"` and the `nats_*` fields to publish to a
-durable JetStream stream instead. Set `health_addr` (for example
-`127.0.0.1:8080`) to enable the opt-in `GET /health` heartbeat; leave it empty to
-disable it. Add more providers under `sources` with registered adapter types;
-`type` selects the adapter (`rbc`, `scotiabank`). Scotiabank configuration and
-provider probe notes are in `docs/PROVIDER_NOTES.md`. Notifications default to
-`type:"ntfy"` at
-`https://ntfy.sh/jobs-alert`; override `notifications[].url` or set
-`notifications: []` to disable. Run `just notify-test` (optionally with a config
-path, `--url`, and `--type`) to send a real sample notification through the same
-formatter and HTTP sender used by the daemon. `--list` prints the selectable
-types: `event_emitted`, `event_emitted-degraded`, `anomaly`,
+`delivery.mode: "spool"` writes
+atomic event files and optionally invokes `delivery.hook.cmd`;
+`delivery.hook.cmd: []` disables the hook. Set `delivery.mode: "nats"` and the
+`delivery.nats.*` fields to publish to a durable JetStream stream instead. Set
+`health.addr` (for example `127.0.0.1:8080`) to enable the opt-in `GET /health`
+heartbeat; leave it empty to disable it. Add more providers under `sources` with
+registered adapter types; `type` selects the adapter (`rbc`, `scotiabank`).
+Scotiabank configuration and provider probe notes are in
+`docs/PROVIDER_NOTES.md`. Notifications default to `type:"ntfy"` at
+`https://ntfy.sh/jobs-alert`; override `notifications.channels[].url` or set
+`notifications.channels: []` to disable. Run `just notify-test` (optionally with
+a config path, `--url`, and `--type`) to send a real sample notification through
+the same formatter and HTTP sender used by the daemon. `--list` prints the
+selectable types: `event_emitted`, `event_emitted-degraded`, `anomaly`,
 `nats_unavailable`, `nats_connected`, `outbox_full`, `delivery_expired`,
 `delivery_sink_mismatch`, and `event_file_missing`. Anomalies from one pass are
 digested into one notification, duplicate anomaly notifications are suppressed
-for one hour (`notify_anomaly_cooldown_seconds`), and the recurring
-`count_mismatch` warning is notification-silent unless `notify_count_mismatch`
-is set to `true`.
+for one hour (`notifications.anomaly_cooldown_seconds`), and the recurring
+`count_mismatch` warning is notification-silent unless
+`notifications.count_mismatch` is set to `true`.
 
-Every top-level config key can be overridden with an environment variable named
-`JOBS_COLLECTOR_` plus the upper-cased JSON key: `state_dir` →
-`JOBS_COLLECTOR_STATE_DIR`, `nats_url` → `JOBS_COLLECTOR_NATS_URL`, `health_addr` →
+Every leaf config key can be overridden with an environment variable named
+`JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become
+underscores): `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`,
+`delivery.nats.url` → `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
 `JOBS_COLLECTOR_HEALTH_ADDR`. Environment values take precedence over the config
-file and are validated on load; an empty value disables `health_addr`. List
-fields (`hook_cmd`, `alert_cmd`, `notifications`, `sources`) still take JSON
-arrays (or `null` to clear) regardless of the config file format, for example
-`JOBS_COLLECTOR_HOOK_CMD='["/usr/local/bin/notify"]'`. Unrelated `JOBS_COLLECTOR_*`
-variables are ignored, and `--config` remains required.
+file and are validated on load; an empty value disables `health.addr`. List
+fields (`delivery.hook.cmd`, `notifications.alert_cmd`,
+`notifications.channels`, `sources`) still take JSON arrays (or `null` to clear)
+regardless of the config file format, for example
+`JOBS_COLLECTOR_DELIVERY_HOOK_CMD='["/usr/local/bin/notify"]'`. Legacy flat
+variable names are ignored like other unrelated `JOBS_COLLECTOR_*` variables,
+and `--config` remains required.
 
 For secrets, any of those variables can be supplied from a file instead by
-setting its `_FILE` companion, such as `JOBS_COLLECTOR_NATS_URL_FILE`, or
-`JOBS_COLLECTOR_NOTIFICATIONS_FILE` holding a JSON array whose notification URL
-stays out of the environment. The file content becomes the value with trailing
-CR/LF removed. Setting both `VAR` and `VAR_FILE` is an error, an empty `_FILE`
-path is rejected, and unreadable files fail config load naming the `_FILE`
-variable. `JOBS_COLLECTOR_NATS_CREDS_FILE` directly overrides `nats_creds_file`;
-its file-backed companion is `JOBS_COLLECTOR_NATS_CREDS_FILE_FILE`.
+setting its `_FILE` companion, such as
+`JOBS_COLLECTOR_DELIVERY_NATS_URL_FILE`, or
+`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS_FILE` holding a JSON array whose
+notification URL stays out of the environment. The file content becomes the
+value with trailing CR/LF removed. Setting both `VAR` and `VAR_FILE` is an
+error, an empty `_FILE` path is rejected, and unreadable files fail config load
+naming the `_FILE` variable. `JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE` directly
+overrides `delivery.nats.creds_file`; its file-backed companion is
+`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE_FILE`.
 `just notify-test <config>` also loads through `config.Load`, so environment
 overrides apply when testing with a config file.
 

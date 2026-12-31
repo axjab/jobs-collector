@@ -84,9 +84,9 @@ func runProvidersCycleWithSink(t *testing.T, cfg config.Config, providers map[st
 
 func natsTestConfig(t *testing.T) config.Config {
 	cfg := testConfig(t, "https://example.invalid")
-	cfg.DeliveryMode = "nats"
-	cfg.NatsURL = "nats://127.0.0.1:4222"
-	cfg.HookCmd = nil
+	cfg.Delivery.Mode = "nats"
+	cfg.Delivery.NATS.URL = "nats://127.0.0.1:4222"
+	cfg.Delivery.Hook.Cmd = nil
 	cfg.Sources = fakeSources("alpha")
 	return cfg
 }
@@ -94,7 +94,7 @@ func natsTestConfig(t *testing.T) config.Config {
 func TestNATSPublishAckClearsPending(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
-	cfg.BackfillEmit = true
+	cfg.Polling.BackfillEmit = true
 	pub := &fakePublisher{}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
@@ -138,7 +138,7 @@ func TestNATSPublishAckClearsPending(t *testing.T) {
 func TestNATSPublishFailureRetainsPendingAndRecovers(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
-	cfg.BackfillEmit = true
+	cfg.Polling.BackfillEmit = true
 	pub := &fakePublisher{err: errors.New("broker unavailable")}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
@@ -185,9 +185,9 @@ func TestDeliveryExpiresAtMaxAge(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = true
+	cfg.Polling.BackfillEmit = true
 	hookScript := writeScript(t, t.TempDir(), "fail.sh", "echo hook-failure >&2\nexit 1\n")
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
 	}}}
@@ -232,12 +232,12 @@ func TestOutboxCapPausesAndResumesDiscovery(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = true
-	cfg.OutboxMaxEvents = 1
+	cfg.Polling.BackfillEmit = true
+	cfg.Delivery.Outbox.MaxEvents = 1
 	hookScript := writeScript(t, t.TempDir(), "hook.sh",
 		"if [ \"${HOOK_OK:-}\" != \"1\" ]; then echo failing >&2; exit 1; fi\n"+
 			"printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" >> \"$HOOK_LOG\"\n")
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	t.Setenv("HOOK_LOG", filepath.Join(t.TempDir(), "hook.log"))
 	t.Setenv("HOOK_OK", "0")
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{
@@ -282,7 +282,7 @@ func TestOutboxCapPausesAndResumesDiscovery(t *testing.T) {
 func TestNATSAuditRetentionCleanup(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
-	cfg.EventRetentionSeconds = 3600
+	cfg.Delivery.EventRetentionSeconds = 3600
 	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
@@ -296,10 +296,10 @@ func TestNATSAuditRetentionCleanup(t *testing.T) {
 			LastSeenAt:     nowStr,
 		}
 	})
-	if err := os.MkdirAll(cfg.InboxDir, 0750); err != nil {
+	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(cfg.InboxDir, eventID+".json")
+	path := filepath.Join(cfg.Paths.InboxDir, eventID+".json")
 	if err := os.WriteFile(path, []byte("{}"), 0640); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func logLevel(t *testing.T, logs, eventName string) string {
 func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
-	cfg.BackfillEmit = false
+	cfg.Polling.BackfillEmit = false
 	pub := &fakePublisher{err: errors.New("nats down")}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{}}
 	seedState(t, cfg, nil)
@@ -355,7 +355,7 @@ func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
 	hookLog := filepath.Join(t.TempDir(), "hook.log")
 	hookScript := writeScript(t, t.TempDir(), "hook.sh",
 		"printf '%s\\n' \"$1\" >> "+hookLog+"\n")
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
@@ -370,7 +370,7 @@ func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
 		}
 		st.PendingDelivery[eventID] = state.PendingDelivery{
 			PostingID: "alpha:7",
-			Path:      filepath.Join(cfg.InboxDir, eventID+".json"),
+			Path:      filepath.Join(cfg.Paths.InboxDir, eventID+".json"),
 			SHA256:    "deadbeef",
 			Sink:      state.SinkHook,
 			Attempts:  19,
@@ -379,10 +379,10 @@ func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
 			Event:     `{"event_id":"legacy"}`,
 		}
 	})
-	if err := os.MkdirAll(cfg.InboxDir, 0750); err != nil {
+	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg.InboxDir, eventID+".json"), []byte(`{"event_id":"legacy"}`), 0640); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.Paths.InboxDir, eventID+".json"), []byte(`{"event_id":"legacy"}`), 0640); err != nil {
 		t.Fatal(err)
 	}
 
@@ -407,8 +407,8 @@ func TestHookOptionalSpoolDelivers(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = true
-	cfg.HookCmd = nil
+	cfg.Polling.BackfillEmit = true
+	cfg.Delivery.Hook.Cmd = nil
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
 	}}}

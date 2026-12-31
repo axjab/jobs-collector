@@ -19,34 +19,44 @@ const validYAMLOptions = `      base_url: "https://jobs.rbc.com"
 // validYAMLConfig mirrors validConfig with comments, block collections and one
 // flow sequence.
 var validYAMLConfig = `# Test configuration in YAML.
-state_dir: /tmp/jobs-collector-state
-inbox_dir: /tmp/jobs-collector-inbox
-user_agent: "TestAgent/1.0"
-fast_interval_seconds: 45
-full_interval_seconds: 3600
-request_timeout_seconds: 20
-max_retries: 3
-detail_min_interval_ms: 1000
-backfill_emit: false
-delivery_mode: spool
-delivery_max_age_seconds: 86400
-outbox_max_events: 1000
-outbox_max_bytes: 67108864
-event_retention_seconds: 604800
-hook_timeout_seconds: 60
-hook_cmd: []
-nats_url: ""
-nats_stream: JOBS
-nats_subject_prefix: jobs.posting
-nats_creds_file: ""
-nats_publish_timeout_seconds: 5
-alert_cmd: []
-notify_anomaly_cooldown_seconds: 120
-notify_count_mismatch: true
+paths:
+  state_dir: /tmp/jobs-collector-state
+  inbox_dir: /tmp/jobs-collector-inbox
+polling:
+  fast_interval_seconds: 45
+  full_interval_seconds: 3600
+  backfill_emit: false
+http:
+  user_agent: "TestAgent/1.0"
+  request_timeout_seconds: 20
+  max_retries: 3
+  detail_min_interval_ms: 1000
+delivery:
+  mode: spool
+  max_age_seconds: 86400
+  event_retention_seconds: 604800
+  outbox:
+    max_events: 1000
+    max_bytes: 67108864
+  hook:
+    timeout_seconds: 60
+    cmd: []
+  nats:
+    url: ""
+    stream: JOBS
+    subject_prefix: jobs.posting
+    creds_file: ""
+    publish_timeout_seconds: 5
 notifications:
-  - type: ntfy
-    url: "http://127.0.0.1:9999/topic"
-    timeout_seconds: 7
+  alert_cmd: []
+  anomaly_cooldown_seconds: 120
+  count_mismatch: true
+  channels:
+    - type: ntfy
+      url: "http://127.0.0.1:9999/topic"
+      timeout_seconds: 7
+health:
+  addr: ""
 sources:
   - id: rbc
     type: rbc
@@ -69,22 +79,22 @@ func TestLoadYAMLValid(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load %s: %v", ext, err)
 			}
-			if cfg.StateDir != "/tmp/jobs-collector-state" || cfg.InboxDir != "/tmp/jobs-collector-inbox" ||
-				cfg.UserAgent != "TestAgent/1.0" || cfg.FastIntervalSeconds != 45 ||
-				cfg.FullIntervalSeconds != 3600 || cfg.RequestTimeoutSeconds != 20 ||
-				cfg.MaxRetries != 3 || cfg.DetailMinIntervalMS != 1000 || cfg.BackfillEmit ||
-				cfg.DeliveryMode != "spool" || cfg.DeliveryMaxAgeSeconds != 86400 ||
-				cfg.OutboxMaxEvents != 1000 || cfg.OutboxMaxBytes != 67108864 ||
-				cfg.EventRetentionSeconds != 604800 || cfg.HookTimeoutSeconds != 60 ||
-				cfg.NatsStream != "JOBS" || cfg.NatsSubjectPrefix != "jobs.posting" ||
-				cfg.NatsPublishTimeoutSeconds != 5 || cfg.NotifyAnomalyCooldownSeconds != 120 ||
-				!cfg.NotifyCountMismatch {
+			if cfg.Paths.StateDir != "/tmp/jobs-collector-state" || cfg.Paths.InboxDir != "/tmp/jobs-collector-inbox" ||
+				cfg.HTTP.UserAgent != "TestAgent/1.0" || cfg.Polling.FastIntervalSeconds != 45 ||
+				cfg.Polling.FullIntervalSeconds != 3600 || cfg.HTTP.RequestTimeoutSeconds != 20 ||
+				cfg.HTTP.MaxRetries != 3 || cfg.HTTP.DetailMinIntervalMS != 1000 || cfg.Polling.BackfillEmit ||
+				cfg.Delivery.Mode != "spool" || cfg.Delivery.MaxAgeSeconds != 86400 ||
+				cfg.Delivery.Outbox.MaxEvents != 1000 || cfg.Delivery.Outbox.MaxBytes != 67108864 ||
+				cfg.Delivery.EventRetentionSeconds != 604800 || cfg.Delivery.Hook.TimeoutSeconds != 60 ||
+				cfg.Delivery.NATS.Stream != "JOBS" || cfg.Delivery.NATS.SubjectPrefix != "jobs.posting" ||
+				cfg.Delivery.NATS.PublishTimeoutSeconds != 5 ||
+				cfg.Notifications.AnomalyCooldownSeconds != 120 || !cfg.Notifications.CountMismatch {
 				t.Fatalf("unexpected config: %+v", cfg)
 			}
-			if len(cfg.Notifications) != 1 || cfg.Notifications[0].Type != "ntfy" ||
-				cfg.Notifications[0].URL != "http://127.0.0.1:9999/topic" ||
-				cfg.Notifications[0].TimeoutSeconds != 7 {
-				t.Fatalf("notifications = %+v", cfg.Notifications)
+			if len(cfg.Notifications.Channels) != 1 || cfg.Notifications.Channels[0].Type != "ntfy" ||
+				cfg.Notifications.Channels[0].URL != "http://127.0.0.1:9999/topic" ||
+				cfg.Notifications.Channels[0].TimeoutSeconds != 7 {
+				t.Fatalf("notifications = %+v", cfg.Notifications.Channels)
 			}
 			if len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 				t.Fatalf("sources = %+v", cfg.Sources)
@@ -117,17 +127,17 @@ func TestLoadYAMLValid(t *testing.T) {
 }
 
 func TestLoadYAMLEnvOverrides(t *testing.T) {
-	t.Setenv(envPrefix+"FAST_INTERVAL_SECONDS", "12")
-	t.Setenv(envPrefix+"NOTIFICATIONS", "[]")
+	t.Setenv(envPrefix+"POLLING_FAST_INTERVAL_SECONDS", "12")
+	t.Setenv(envPrefix+"NOTIFICATIONS_CHANNELS", "[]")
 	cfg, err := Load(writeTempYAML(t, ".yaml", validYAMLConfig))
 	if err != nil {
 		t.Fatalf("Load with env overrides: %v", err)
 	}
-	if cfg.FastIntervalSeconds != 12 {
-		t.Fatalf("fast_interval_seconds = %d, want 12", cfg.FastIntervalSeconds)
+	if cfg.Polling.FastIntervalSeconds != 12 {
+		t.Fatalf("polling.fast_interval_seconds = %d, want 12", cfg.Polling.FastIntervalSeconds)
 	}
-	if len(cfg.Notifications) != 0 {
-		t.Fatalf("notifications = %+v, want disabled", cfg.Notifications)
+	if len(cfg.Notifications.Channels) != 0 {
+		t.Fatalf("notifications.channels = %+v, want disabled", cfg.Notifications.Channels)
 	}
 }
 
@@ -142,7 +152,7 @@ func TestLoadYAMLRejectsInvalid(t *testing.T) {
 	}{
 		{
 			"malformed syntax",
-			"state_dir: [unclosed\n",
+			"paths: [unclosed\n",
 			"",
 		},
 		{
@@ -152,12 +162,12 @@ func TestLoadYAMLRejectsInvalid(t *testing.T) {
 		},
 		{
 			"unknown top-level field",
-			strings.Replace(validYAMLConfig, "max_retries: 3", "max_retries: 3\nmystery: 1", 1),
+			strings.Replace(validYAMLConfig, "sources:\n", "mystery: 1\nsources:\n", 1),
 			"unknown field",
 		},
 		{
 			"unknown notification field",
-			strings.Replace(validYAMLConfig, "    timeout_seconds: 7", "    timeout_seconds: 7\n    bogus: true", 1),
+			strings.Replace(validYAMLConfig, "      timeout_seconds: 7", "      timeout_seconds: 7\n      bogus: true", 1),
 			"unknown field",
 		},
 		{
@@ -167,12 +177,12 @@ func TestLoadYAMLRejectsInvalid(t *testing.T) {
 		},
 		{
 			"duplicate mapping key",
-			strings.Replace(validYAMLConfig, "max_retries: 3", "max_retries: 3\nmax_retries: 4", 1),
+			strings.Replace(validYAMLConfig, "max_retries: 3", "max_retries: 3\n  max_retries: 4", 1),
 			"",
 		},
 		{
 			"second document",
-			validYAMLConfig + "\n---\nstate_dir: /other\n",
+			validYAMLConfig + "\n---\npaths:\n  state_dir: /other\n",
 			"",
 		},
 		{

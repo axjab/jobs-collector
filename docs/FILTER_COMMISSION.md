@@ -19,8 +19,8 @@ spool/NATS, `PostingMessage` notification) → delivery loop.
   registry, and slices unchanged.
 - Filtering is not discovery, completeness, backfill, or `count_mismatch`
   filtering. All providers still discover/reconcile everything; `count_mismatch`
-  and anomalies are unchanged. Baseline seeding (`backfill_emit:false`) behaves
-  exactly as today (no enrich, no filter evaluation, no event).
+  and anomalies are unchanged. Baseline seeding (`polling.backfill_emit: false`)
+  behaves exactly as today (no enrich, no filter evaluation, no event).
 - No retroactive replay: already-seen postings are never re-evaluated when the
   filter is added or changed.
 

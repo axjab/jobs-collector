@@ -12,10 +12,10 @@ import (
 // Build constructs every configured source provider from its adapter options.
 func Build(cfg config.Config) (map[string]source.Provider, error) {
 	httpSettings := source.HTTPSettings{
-		UserAgent:             cfg.UserAgent,
-		RequestTimeoutSeconds: cfg.RequestTimeoutSeconds,
-		MaxRetries:            cfg.MaxRetries,
-		DetailMinIntervalMS:   cfg.DetailMinIntervalMS,
+		UserAgent:             cfg.HTTP.UserAgent,
+		RequestTimeoutSeconds: cfg.HTTP.RequestTimeoutSeconds,
+		MaxRetries:            cfg.HTTP.MaxRetries,
+		DetailMinIntervalMS:   cfg.HTTP.DetailMinIntervalMS,
 	}
 	providers := make(map[string]source.Provider, len(cfg.Sources))
 	for _, sc := range cfg.Sources {

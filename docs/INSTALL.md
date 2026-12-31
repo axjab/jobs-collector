@@ -16,7 +16,7 @@ Contracts are authoritative in `docs/SPEC.md`.
 | Go 1.26+ | Build host only | `go version` |
 | `just` | Recommended; `just check`/`just build` wrapper | `just --version` |
 | Git | Always | `git --version` |
-| NATS server with JetStream | Only if `delivery_mode: "nats"` | — |
+| NATS server with JetStream | Only if `delivery.mode: "nats"` | — |
 | Network access to `jobs.rbc.com` | RBC source enabled | — |
 | Network access to ntfy endpoint | Notifications enabled | — |
 
@@ -51,9 +51,10 @@ sudo install -d -m 0750 -o jobs-collector -g jobs-collector /var/lib/jobs-collec
 sudo install -d -m 0750 -o root -g jobs-collector /etc/jobs-collector
 ```
 
-The daemon creates `state_dir` and `inbox_dir` itself (mode `0750`), but their
-parent must be writable by the service user. It writes only inside those two
-paths (plus `lock` and `state.json` in `state_dir`); hook commands it invokes
+The daemon creates `paths.state_dir` and `paths.inbox_dir` itself (mode `0750`),
+but their parent must be writable by the service user. It writes only inside
+those two paths (plus `lock` and `state.json` in `paths.state_dir`); hook
+commands it invokes
 inherit its privileges. `/etc/jobs-collector` must be readable by the service
 user.
 
@@ -77,50 +78,54 @@ accepted by filename suffix.
 
 Decisions to make in the config:
 
-- **Delivery mode** — the example ships with `delivery_mode: "nats"`. Pick one:
-  - **Local spool (simplest, no broker):** set `delivery_mode: "spool"`, keep
-    `hook_cmd: []` (the event file in `inbox_dir` is the delivery), or set
-    `hook_cmd` to an argv array invoked as
-    `<cmd> <event_id> <abs event path> <sha256>` from `state_dir`. NATS fields
-    can remain empty.
-  - **NATS JetStream:** keep `delivery_mode: "nats"`, set `nats_url`
-    (`nats://` or `tls://`), `nats_stream`, `nats_subject_prefix`; `hook_cmd`
-    must be empty. The daemon creates the stream on first publish if missing
-    (file storage, 1 replica, subjects `<prefix>.>`); an existing stream with a
-    different subject filter is a fatal incompatibility. If using credentials,
-    set `nats_creds_file` to a path readable by `jobs-collector`
-    (mode `0600`, owner `jobs-collector`).
-- **Directories:** set `state_dir: "/var/lib/jobs-collector"` and
-  `inbox_dir: "/var/lib/jobs-collector/inbox"` for the system install.
+- **Delivery mode** — the example ships with `delivery.mode: "nats"`. Pick one:
+  - **Local spool (simplest, no broker):** set `delivery.mode: "spool"`, keep
+    `delivery.hook.cmd: []` (the event file in `paths.inbox_dir` is the
+    delivery), or set `delivery.hook.cmd` to an argv array invoked as
+    `<cmd> <event_id> <abs event path> <sha256>` from `paths.state_dir`. NATS
+    fields can remain empty.
+  - **NATS JetStream:** keep `delivery.mode: "nats"`, set `delivery.nats.url`
+    (`nats://` or `tls://`), `delivery.nats.stream`,
+    `delivery.nats.subject_prefix`; `delivery.hook.cmd` must be empty. The
+    daemon creates the stream on first publish if missing (file storage, 1
+    replica, subjects `<prefix>.>`); an existing stream with a different subject
+    filter is a fatal incompatibility. If using credentials, set
+    `delivery.nats.creds_file` to a path readable by `jobs-collector` (mode
+    `0600`, owner `jobs-collector`).
+- **Directories:** set `paths.state_dir: "/var/lib/jobs-collector"` and
+  `paths.inbox_dir: "/var/lib/jobs-collector/inbox"` for the system install.
 - **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
   and `keywords`/`selected_fields` are adapter options.
 - **Notifications:** the example sends to the public ntfy topic
   `https://ntfy.sh/jobs-alert`. Change it to a private topic you control, or set
-  `notifications: []` to disable them. Notifications are best-effort and
-  never affect event delivery or exit codes.
-- **Health:** keep `health_addr: "127.0.0.1:8080"` for a local probe, change the
+  `notifications.channels: []` to disable them. Notifications are best-effort
+  and never affect event delivery or exit codes.
+- **Health:** keep `health.addr: "127.0.0.1:8080"` for a local probe, change the
   port if occupied, or set it to `""` to disable. A bind failure is fatal.
-- **Intervals:** example defaults are `fast_interval_seconds: 45`,
-  `full_interval_seconds: 3600`, `delivery_max_age_seconds: 86400`.
-  `backfill_emit: false` records existing postings on first full pass without
-  emitting events; set `true` only if you want the initial crawl emitted.
+- **Intervals:** example defaults are `polling.fast_interval_seconds: 45`,
+  `polling.full_interval_seconds: 3600`, `delivery.max_age_seconds: 86400`.
+  `polling.backfill_emit: false` records existing postings on first full pass
+  without emitting events; set `true` only if you want the initial crawl
+  emitted.
 - **Unknown fields are rejected**, as is any malformed value. The daemon
   validates the config before creating or touching state/inbox paths, so a bad
   config has no side effects.
 
-Secrets and overrides: any top-level key can be set via
-`JOBS_COLLECTOR_<UPPER_JSON_KEY>` (e.g. `JOBS_COLLECTOR_NATS_URL`,
-`JOBS_COLLECTOR_NOTIFICATIONS` as a JSON array). To keep secrets out of the
-environment, set the `_FILE` companion (e.g. `JOBS_COLLECTOR_NATS_URL_FILE`,
-`JOBS_COLLECTOR_NOTIFICATIONS_FILE`) pointing to a file readable by the service
-user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The config
-file is always required.
+Secrets and overrides: any leaf key can be set via
+`JOBS_COLLECTOR_<UPPER_PATH>` where `<UPPER_PATH>` is the dotted config path
+upper-cased with underscores (e.g. `JOBS_COLLECTOR_DELIVERY_NATS_URL`,
+`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS` as a JSON array). To keep secrets out of
+the environment, set the `_FILE` companion (e.g.
+`JOBS_COLLECTOR_DELIVERY_NATS_URL_FILE`,
+`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS_FILE`) pointing to a file readable by the
+service user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The
+config file is always required.
 
 ## 6. Pre-install smoke test
 
 Run as the service user with the service stopped. Do **not** run this while the
 systemd unit is active: the daemon holds an exclusive non-blocking `flock` on
-`{state_dir}/lock`, and a second instance exits `1` with `state: lock held`.
+`{paths.state_dir}/lock`, and a second instance exits `1` with `state: lock held`.
 
 ```sh
 sudo -u jobs-collector /usr/local/bin/jobs-collector --config /etc/jobs-collector/config.yaml --once --full
@@ -178,9 +183,10 @@ Notes:
 - `EnvironmentFile` is optional (`-` prefix) and holds `JOBS_COLLECTOR_*`
   overrides. Keep it mode `0600`, owner `root`, or prefer `_FILE` secret paths.
 - `ProtectSystem=strict` + `ReadWritePaths` confines the daemon to
-  `state_dir`/`inbox_dir`. If `hook_cmd` or `alert_cmd` needs to write
-  elsewhere, add those paths to `ReadWritePaths` or relax the hardening.
-- Make `TimeoutStopSec` larger than `hook_timeout_seconds` (default 60) if the
+  `paths.state_dir`/`paths.inbox_dir`. If `delivery.hook.cmd` or
+  `notifications.alert_cmd` needs to write elsewhere, add those paths to
+  `ReadWritePaths` or relax the hardening.
+- Make `TimeoutStopSec` larger than `delivery.hook.timeout_seconds` (default 60) if the
   hook may be slow; otherwise systemd may SIGKILL before graceful shutdown.
   30 s is enough only when hooks are fast or absent.
 
@@ -199,7 +205,7 @@ stream:
 journalctl -u jobs-collector -o cat | tail -20 | jq .
 ```
 
-Expected on startup: `run_start`, `health_listening` (if `health_addr` set),
+Expected on startup: `run_start`, `health_listening` (if `health.addr` set),
 then `full_pass`/`fast_pass`. On a new posting: `event_emitted` followed by
 `event_spooled` (spool, no hook), `hook_ok`, or `nats_published`.
 
@@ -211,7 +217,7 @@ curl -fsS http://127.0.0.1:8080/health | jq .
 
 Status codes: `starting` 503 until the first full cycle completes (may take as
 long as the full pass), `ok` 200 once recent and undegraded, `stale` 503 when
-the last successful cycle is older than `2 * fast_interval_seconds` (503 also
+the last successful cycle is older than `2 * polling.fast_interval_seconds` (503 also
 for `outbox_full` or `nats_unavailable`). In NATS mode
 `delivery.nats_connected` reports the broker connection.
 
@@ -224,27 +230,27 @@ journalctl -u jobs-collector -n 5 --no-pager
 
 ## 9. Optional NATS setup
 
-Only needed for `delivery_mode: "nats"`:
+Only needed for `delivery.mode: "nats"`:
 
 - Run a single-node NATS server with JetStream file storage enabled, reachable
-  at `nats_url`. Single-node durability is the intended first deployment;
-  broker host/disk loss is outside the first implementation.
+  at `delivery.nats.url`. Single-node durability is the intended first
+  deployment; broker host/disk loss is outside the first implementation.
 - The stream is created automatically on first publish with subjects
-  `<nats_subject_prefix>.>` and file storage, replica 1. Do not pre-create it
-  with a different subject filter — the daemon refuses to mutate an
-  incompatible stream and exits `1`.
+  `<delivery.nats.subject_prefix>.>` and file storage, replica 1. Do not
+  pre-create it with a different subject filter — the daemon refuses to mutate
+  an incompatible stream and exits `1`.
 - Payload is the exact event JSON on subject `<prefix>.<source>`, with
   `Content-Type: application/json` and `Nats-Msg-Id: <event_id>`. Consumers
   must be idempotent: a crash after publish but before state save can republish
-  the same event. Delivery is at-least-once within `delivery_max_age_seconds`;
+  the same event. Delivery is at-least-once within `delivery.max_age_seconds`;
   expired events are deliberate accepted loss.
 - If NATS is unreachable at startup the daemon keeps running, logs
   `nats_unavailable`, reports health degraded, and queues events until
-  `outbox_max_events` (1000) or `outbox_max_bytes` (64 MiB) is reached, then
-  pauses discovery (`outbox_full`).
-- In NATS mode, terminal event files older than `event_retention_seconds`
-  (7 days) in `inbox_dir` are removed by cleanup; pending and unknown files are
-  never removed.
+  `delivery.outbox.max_events` (1000) or `delivery.outbox.max_bytes` (64 MiB)
+  is reached, then pauses discovery (`outbox_full`).
+- In NATS mode, terminal event files older than
+  `delivery.event_retention_seconds` (7 days) in `paths.inbox_dir` are removed
+  by cleanup; pending and unknown files are never removed.
 
 ## 10. Upgrades
 
@@ -259,7 +265,7 @@ sudo systemctl start jobs-collector
 curl -fsS http://127.0.0.1:8080/health
 ```
 
-The state file is `{state_dir}/state.json` (version 3; v2 files are migrated on
+The state file is `{paths.state_dir}/state.json` (version 3; v2 files are migrated on
 open). State is saved atomically, but keep the backup for rollback. Never copy a
 state file between a running and a new instance without stopping both, and
 never run a manual `--once` while the service is running.
@@ -284,12 +290,12 @@ sudo userdel jobs-collector
 | Exit `2` | Missing `--config`, unexpected args, or `--full` without `--once` |
 | Exit `1`, `config: ...` | Unknown/malformed field or bad env override; config is validated before any filesystem writes |
 | Exit `1`, `state: lock held` | Another instance is running, or a manual `--once` raced the service; stop the service or use its scheduled cycle |
-| Exit `1`, `listen health_addr` | Port already bound; change `health_addr` or clear it |
-| Exit `1`, NATS stream error | Existing stream's subject filter differs from `<nats_subject_prefix>.>`; recreate the stream or fix the config |
+| Exit `1`, `listen health.addr` | Port already bound; change `health.addr` or clear it |
+| Exit `1`, NATS stream error | Existing stream's subject filter differs from `<delivery.nats.subject_prefix>.>`; recreate the stream or fix the config |
 | Health `starting` for longer than expected | First full pass still running (large source, backfill pending, or slow detail requests); inspect `full_pass` logs |
-| Health `stale` | No completed cycle within `2 * fast_interval_seconds`; check service logs and outbound network access |
+| Health `stale` | No completed cycle within `2 * polling.fast_interval_seconds`; check service logs and outbound network access |
 | Health `outbox_full` | Delivery sink unavailable or failing past retry window; check `hook_failed`/`nats_publish_failed` logs and sink |
-| Health `nats_unavailable` | Broker unreachable or credentials rejected; URLs are redacted in logs, verify `nats_url` / `nats_creds_file` |
-| No notifications | Notifications are best-effort and silent on success; check `notify_failed`/`notify_dropped` logs, `notifications: []`, and the ntfy URL |
-| `delivery_expired` | Event exceeded `delivery_max_age_seconds` (default 24 h) without sink success; delivery is deliberately dropped after the deadline |
+| Health `nats_unavailable` | Broker unreachable or credentials rejected; URLs are redacted in logs, verify `delivery.nats.url` / `delivery.nats.creds_file` |
+| No notifications | Notifications are best-effort and silent on success; check `notify_failed`/`notify_dropped` logs, `notifications.channels: []`, and the ntfy URL |
+| `delivery_expired` | Event exceeded `delivery.max_age_seconds` (default 24 h) without sink success; delivery is deliberately dropped after the deadline |
 | `delivery_sink_mismatch` | Pending records were created under a different delivery mode; expected after switching spool↔NATS, they are marked failed |

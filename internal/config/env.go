@@ -9,10 +9,11 @@ import (
 )
 
 // envPrefix is the prefix for environment variables that override config file
-// fields. Each top-level Config field is named by its JSON key upper-cased:
-// state_dir -> JOBS_COLLECTOR_STATE_DIR, nats_url -> JOBS_COLLECTOR_NATS_URL.
+// fields. Each field is named by its nested JSON path upper-cased with dots as
+// underscores: paths.state_dir -> JOBS_COLLECTOR_PATHS_STATE_DIR,
+// delivery.nats.url -> JOBS_COLLECTOR_DELIVERY_NATS_URL.
 // A variable's value may instead be read from a file named by its _FILE
-// companion, e.g. JOBS_COLLECTOR_NATS_URL_FILE.
+// companion, e.g. JOBS_COLLECTOR_DELIVERY_NATS_URL_FILE.
 const envPrefix = "JOBS_COLLECTOR_"
 
 type envValue struct {
@@ -20,19 +21,28 @@ type envValue struct {
 	raw  string
 }
 
-// applyEnvOverrides applies JOBS_COLLECTOR_<JSON_KEY> variables over the decoded
-// config. Defaults and validation run afterwards, so environment values obey
-// the same rules as values from the config file.
+// applyEnvOverrides applies JOBS_COLLECTOR_<JSON_PATH> variables over the
+// decoded config. Defaults and validation run afterwards, so environment values
+// obey the same rules as values from the config file.
 func applyEnvOverrides(cfg *Config) error {
-	v := reflect.ValueOf(cfg).Elem()
-	t := v.Type()
+	return applyEnvOverridesStruct(reflect.ValueOf(cfg).Elem(), envPrefix)
+}
+
+func applyEnvOverridesStruct(value reflect.Value, prefix string) error {
+	t := value.Type()
 	for i := range t.NumField() {
 		field := t.Field(i)
 		key := strings.Split(field.Tag.Get("json"), ",")[0]
 		if key == "" || key == "-" {
 			continue
 		}
-		name := envPrefix + strings.ToUpper(key)
+		name := prefix + strings.ToUpper(key)
+		if field.Type.Kind() == reflect.Struct {
+			if err := applyEnvOverridesStruct(value.Field(i), name+"_"); err != nil {
+				return err
+			}
+			continue
+		}
 		val, err := lookupEnvValue(name)
 		if err != nil {
 			return err
@@ -40,7 +50,7 @@ func applyEnvOverrides(cfg *Config) error {
 		if val == nil {
 			continue
 		}
-		if err := setEnvField(v.Field(i), val); err != nil {
+		if err := setEnvField(value.Field(i), val); err != nil {
 			return err
 		}
 	}

@@ -176,7 +176,7 @@ func (r *runner) attemptDelivery(ctx context.Context, eventID string) error {
 	switch {
 	case p.Sink == state.SinkNATS:
 		r.log("info", "nats_published", "event published to NATS", fields)
-	case len(r.cfg.HookCmd) == 0:
+	case len(r.cfg.Delivery.Hook.Cmd) == 0:
 		r.log("info", "event_spooled", "event written to spool; no hook configured", fields)
 	default:
 		r.log("info", "hook_ok", "hook delivery acknowledged event", fields)
@@ -211,14 +211,14 @@ func (r *runner) failSinkMismatch(eventID string, p state.PendingDelivery) error
 func (r *runner) deliver(ctx context.Context, eventID string, p state.PendingDelivery) error {
 	switch p.Sink {
 	case state.SinkHook:
-		if len(r.cfg.HookCmd) == 0 {
+		if len(r.cfg.Delivery.Hook.Cmd) == 0 {
 			return nil
 		}
-		timeout := time.Duration(r.cfg.HookTimeoutSeconds) * time.Second
+		timeout := time.Duration(r.cfg.Delivery.Hook.TimeoutSeconds) * time.Second
 		if timeout <= 0 {
 			timeout = time.Duration(config.DefaultHookTimeoutSeconds) * time.Second
 		}
-		return deliver.Hook(ctx, r.cfg.HookCmd, timeout, r.cfg.StateDir, eventID, p.Path, p.SHA256)
+		return deliver.Hook(ctx, r.cfg.Delivery.Hook.Cmd, timeout, r.cfg.Paths.StateDir, eventID, p.Path, p.SHA256)
 	case state.SinkNATS:
 		if r.publisher == nil {
 			r.natsBroken = true
@@ -237,7 +237,7 @@ func (r *runner) deliver(ctx context.Context, eventID string, p state.PendingDel
 			}
 			payload = data
 		}
-		prefix := r.cfg.NatsSubjectPrefix
+		prefix := r.cfg.Delivery.NATS.SubjectPrefix
 		if prefix == "" {
 			prefix = config.DefaultNatsSubjectPrefix
 		}
@@ -351,11 +351,11 @@ func (r *runner) pendingStats() (int, int64, *string) {
 }
 
 func (r *runner) outboxLimits() (int, int64) {
-	maxEvents := r.cfg.OutboxMaxEvents
+	maxEvents := r.cfg.Delivery.Outbox.MaxEvents
 	if maxEvents <= 0 {
 		maxEvents = config.DefaultOutboxMaxEvents
 	}
-	maxBytes := r.cfg.OutboxMaxBytes
+	maxBytes := r.cfg.Delivery.Outbox.MaxBytes
 	if maxBytes <= 0 {
 		maxBytes = config.DefaultOutboxMaxBytes
 	}
@@ -396,7 +396,7 @@ func (r *runner) refreshHealth() {
 	reason := ""
 	if full {
 		reason = "outbox_full"
-	} else if r.cfg.DeliveryMode == "nats" && (r.natsBroken || r.publisher == nil || !r.publisher.Connected()) {
+	} else if r.cfg.Delivery.Mode == "nats" && (r.natsBroken || r.publisher == nil || !r.publisher.Connected()) {
 		reason = "nats_unavailable"
 	}
 	snapshot := healthDelivery{
@@ -416,7 +416,7 @@ func (r *runner) cleanupAuditFiles() {
 	if r.deliveryMode() != "nats" {
 		return
 	}
-	retention := time.Duration(r.cfg.EventRetentionSeconds) * time.Second
+	retention := time.Duration(r.cfg.Delivery.EventRetentionSeconds) * time.Second
 	if retention <= 0 {
 		retention = time.Duration(config.DefaultEventRetentionSeconds) * time.Second
 	}

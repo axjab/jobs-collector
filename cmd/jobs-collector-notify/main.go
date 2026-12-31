@@ -80,7 +80,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "jobs-collector-notify: %v\n", err)
 			return 1
 		}
-		for _, n := range cfg.Notifications {
+		for _, n := range cfg.Notifications.Channels {
 			if n.Type != "ntfy" {
 				continue
 			}

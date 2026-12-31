@@ -25,7 +25,7 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
 - **R3 Dedup and completeness.** Persistent seen ledger keyed by complete
   `posting_id`; emit each posting once across widgets, sitemap, slices, providers,
   and reruns. Per-provider metadata tracks `backfill_done`; a newly configured
-  provider gets its own independent baseline when `backfill_emit: false`, even if
+  provider gets its own independent baseline when `polling.backfill_emit: false`, even if
   other providers are already backfilled. Sitemaps provide completeness for RBC;
   widgets provide monitoring; alert on unique sitemap reqIds != widgets
   `totalHits`, failed page, or page cap. No pruning of unseen/removed postings or
@@ -39,11 +39,11 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   event has `detail_complete: true`; after 3 failures it emits one final
   degraded event with fallback fields and `detail_complete: false`. No later
   enrichment rewrite or re-emission occurs.
-- **R6 Delivery.** Default `delivery_mode: "spool"` writes the event atomically
-  to the spool inbox and optionally invokes `hook_cmd`. Optional
-  `delivery_mode: "nats"` publishes the same event bytes to NATS JetStream and
+- **R6 Delivery.** Default `delivery.mode: "spool"` writes the event atomically
+  to the spool inbox and optionally invokes `delivery.hook.cmd`. Optional
+  `delivery.mode: "nats"` publishes the same event bytes to NATS JetStream and
   waits for publisher acknowledgement. At-least-once delivery uses a durable
-  local outbox with bounded backoff and a stale deadline (`delivery_max_age_seconds`,
+  local outbox with bounded backoff and a stale deadline (`delivery.max_age_seconds`,
   default 24 hours). Delivery attempts expire; no consumer acknowledgement flows
   back into ingress. Only one sink is active per run.
 - **R7 Untrusted content.** Posting content is untrusted data, never
@@ -51,14 +51,14 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   NATS URL credentials are redacted from errors.
 - **R8 Watch strategy.** Fast loop polls each configured provider on a global
   tick; each provider independently runs a full pass when `last_full_at +
-  full_interval_seconds` is due. First run or newly added provider backfills that
+  polling.full_interval_seconds` is due. First run or newly added provider backfills that
   provider with a full pass. Execution is sequential; no goroutines for providers.
   When the delivery outbox is full, new discovery passes pause until capacity is
   freed.
 - **R9 Audit/backpressure.** The outbox keeps pending event payloads and event
-  files for recovery; caps are `outbox_max_events` (default 1000) and
-  `outbox_max_bytes` (default 64 MiB). NATS-mode terminal audit files are cleaned
-  after `event_retention_seconds` (default 7 days); local spool files are
+  files for recovery; caps are `delivery.outbox.max_events` (default 1000) and
+  `delivery.outbox.max_bytes` (default 64 MiB). NATS-mode terminal audit files are cleaned
+  after `delivery.event_retention_seconds` (default 7 days); local spool files are
   authoritative and are not auto-deleted.
 - **R10 Notifications.** Configured notification channels receive posting
   changes (`event_emitted`) and significant daemon events (provider anomalies,
@@ -67,8 +67,9 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   in this iteration; channel abstractions leave room for terminal/hook/webhook/
   SMTP channels later. Notifications are best-effort and never alter event or
   delivery state. The default ntfy URL is
-  `https://ntfy.sh/jobs-alert`; `notifications[].url` overrides it.
-  Omitted `notifications` enables the default ntfy channel; explicit `[]`
+  `https://ntfy.sh/jobs-alert`; `notifications.channels[].url` overrides it.
+  Omitted `notifications.channels` (including an empty `notifications` object)
+  enables the default ntfy channel; explicit `notifications.channels: []`
   disables notifications.
 
 Out of scope: the event consumer/agent runner, acknowledgement/disposition files,
@@ -80,7 +81,7 @@ and provider-specific scraping languages.
 ## Constraints
 
 - Single host, one OS user, Go 1.26.
-- The daemon writes only inside configured `state_dir` and `inbox_dir`.
+- The daemon writes only inside configured `paths.state_dir` and `paths.inbox_dir`.
 - Config requires explicit paths; no daemon code introduces `/var/lib` defaults
   or reads `/var/lib/rbc-jobs`.
 - Unit tests use fixtures, `httptest`, and fake publishers only; they make zero
@@ -102,13 +103,13 @@ jobs-collector --config <path> [--once] [--full]
 - Without `--once`: loop. On start full pass for providers with
   `backfill_done == false`; then fast passes, pending deliveries, audit cleanup,
   health success, sleep until next fast tick, then full pass for providers whose
-  `last_full_at + full_interval_seconds` is due. SIGTERM/SIGINT finish the current
+  `last_full_at + polling.full_interval_seconds` is due. SIGTERM/SIGINT finish the current
   atomic step, save state, exit 0.
 - Exit codes: 0 completed (anomalies/per-item failures/delivery failures do not
   change exit code; they are retried/expired per delivery contract); 1 fatal
   (invalid config/state, state/inbox I/O error, lock held, health bind failure,
   NATS stream incompatibility); 2 usage error.
-- Single instance: non-blocking `flock` on `{state_dir}/lock`.
+- Single instance: non-blocking `flock` on `{paths.state_dir}/lock`.
 
 ## Config (YAML with JSON compatibility, `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
 
@@ -121,35 +122,44 @@ JSON, and any other suffix (including uppercase or none) is rejected with
 fields and trailing data and share the same schema and defaults.
 
 ```yaml
-state_dir: /var/lib/jobs-collector
-inbox_dir: /var/lib/jobs-collector/inbox
-user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-fast_interval_seconds: 45
-full_interval_seconds: 3600
-request_timeout_seconds: 20
-max_retries: 3
-detail_min_interval_ms: 1000
-backfill_emit: false
-delivery_mode: spool
-delivery_max_age_seconds: 86400
-outbox_max_events: 1000
-outbox_max_bytes: 67108864
-event_retention_seconds: 604800
-hook_timeout_seconds: 60
-hook_cmd: []
-nats_url: ""
-nats_stream: JOBS
-nats_subject_prefix: jobs.posting
-nats_creds_file: ""
-nats_publish_timeout_seconds: 5
-alert_cmd: []
-health_addr: "127.0.0.1:8080"
+paths:
+  state_dir: /var/lib/jobs-collector
+  inbox_dir: /var/lib/jobs-collector/inbox
+polling:
+  fast_interval_seconds: 45
+  full_interval_seconds: 3600
+  backfill_emit: false
+http:
+  user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+  request_timeout_seconds: 20
+  max_retries: 3
+  detail_min_interval_ms: 1000
+delivery:
+  mode: spool
+  max_age_seconds: 86400
+  event_retention_seconds: 604800
+  outbox:
+    max_events: 1000
+    max_bytes: 67108864
+  hook:
+    timeout_seconds: 60
+    cmd: []
+  nats:
+    url: ""
+    stream: JOBS
+    subject_prefix: jobs.posting
+    creds_file: ""
+    publish_timeout_seconds: 5
 notifications:
-  - type: ntfy
-    url: "https://ntfy.sh/jobs-alert"
-    timeout_seconds: 10
-notify_anomaly_cooldown_seconds: 3600
-notify_count_mismatch: false
+  alert_cmd: []
+  anomaly_cooldown_seconds: 3600
+  count_mismatch: false
+  channels:
+    - type: ntfy
+      url: "https://ntfy.sh/jobs-alert"
+      timeout_seconds: 10
+health:
+  addr: "127.0.0.1:8080"
 sources:
   - id: rbc
     type: rbc
@@ -161,53 +171,63 @@ sources:
             city: [OTTAWA, GATINEAU]
 ```
 
-Defaults for omitted optional delivery fields: `delivery_mode:"spool"`,
-`delivery_max_age_seconds:86400`, `outbox_max_events:1000`,
-`outbox_max_bytes:67108864`, `event_retention_seconds:604800`,
-`hook_timeout_seconds:60`, `nats_stream:"JOBS"`,
-`nats_subject_prefix:"jobs.posting"`, `nats_publish_timeout_seconds:5`,
-`notifications:[{"type":"ntfy"}]` (with URL defaulted to
-`https://ntfy.sh/jobs-alert` and timeout 10), `notify_anomaly_cooldown_seconds:3600`,
-and `notify_count_mismatch:false`.
-`hook_cmd` is optional; if non-empty its argv[0] must be non-empty and a local
-spool hook failure retries under the delivery deadline. `alert_cmd` remains
-optional. `delivery_mode` must be `spool` or `nats`. In `nats` mode `nats_url`
+Defaults for omitted optional delivery fields: `delivery.mode: "spool"`,
+`delivery.max_age_seconds: 86400`, `delivery.outbox.max_events: 1000`,
+`delivery.outbox.max_bytes: 67108864`, `delivery.event_retention_seconds: 604800`,
+`delivery.hook.timeout_seconds: 60`, `delivery.nats.stream: "JOBS"`,
+`delivery.nats.subject_prefix: "jobs.posting"`,
+`delivery.nats.publish_timeout_seconds: 5`,
+`notifications.channels: [{"type":"ntfy"}]` (with URL defaulted to
+`https://ntfy.sh/jobs-alert` and timeout 10),
+`notifications.anomaly_cooldown_seconds: 3600`, and
+`notifications.count_mismatch: false`.
+`delivery.hook.cmd` is optional; if non-empty its argv[0] must be non-empty and a local
+spool hook failure retries under the delivery deadline. `notifications.alert_cmd` remains
+optional. `delivery.mode` must be `spool` or `nats`. In `nats` mode `delivery.nats.url`
 is required and must be one or more `nats://`/`tls://` URLs with a host;
-`hook_cmd` must be empty (one sink per run), and
-`nats_stream`/`nats_subject_prefix` must be valid. Numeric limits
+`delivery.hook.cmd` must be empty (one sink per run), and
+`delivery.nats.stream`/`delivery.nats.subject_prefix` must be valid. Numeric limits
 must be positive when configured. Strict unknown-field and trailing-data
-rejection remains. `backfill_emit` is one daemon-wide boolean applied
-independently per source. `health_addr` is optional; empty disables `/health`. `notifications` entries
+rejection remains. `polling.backfill_emit` is one daemon-wide boolean applied
+independently per source. `health.addr` is optional; empty disables `/health`.
+`notifications.channels` entries
 contain `type` (currently only `"ntfy"`), optional `url` (must be an absolute
 `http://`/`https://` URL; empty defaults to the ntfy topic), and optional
-`timeout_seconds` (default 10, must be positive). Explicit `"notifications": []`
-disables notifications; omitting the field enables the default ntfy channel.
+`timeout_seconds` (default 10, must be positive). Omitted
+`notifications.channels` (including an omitted or empty `notifications` object)
+enables the default ntfy channel; an explicitly decoded
+`notifications.channels: []` disables notifications.
 
 After file decoding and before defaults and validation, `config.Load` applies
-environment overrides for any top-level config key whose variable
-`JOBS_COLLECTOR_<UPPER_JSON_KEY>` is present (for example `state_dir` →
-`JOBS_COLLECTOR_STATE_DIR`, `nats_url` → `JOBS_COLLECTOR_NATS_URL`, `health_addr` →
-`JOBS_COLLECTOR_HEALTH_ADDR`). Strings are taken verbatim (an empty
+environment overrides for any leaf config key whose variable
+`JOBS_COLLECTOR_<UPPER_PATH>` is present, where `<UPPER_PATH>` is the dotted
+YAML/JSON path joined with underscores and upper-cased (group objects such as
+`paths` or `delivery` cannot be overridden as a whole). For example
+`paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`, `delivery.nats.url` →
+`JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
+`JOBS_COLLECTOR_HEALTH_ADDR`. Strings are taken verbatim (an empty
 `JOBS_COLLECTOR_HEALTH_ADDR` disables `/health`); integers must be base-10;
-booleans use Go `strconv.ParseBool` syntax; list fields (`hook_cmd`,
-`alert_cmd`, `notifications`, `sources`) accept JSON arrays, and JSON `null`
-clears the list (same as in the config file). Environment
-values take precedence over the config file; defaults and all validation rules
-apply unchanged. Values that break a config rule fail with that rule's usual
-config-key message, while unparseable environment values, unreadable `_FILE`
-paths and `VAR`/`VAR_FILE` conflicts fail config load naming the variable.
-Unknown `JOBS_COLLECTOR_*` variables are ignored. The config file is still
-required.
+booleans use Go `strconv.ParseBool` syntax; list fields (`delivery.hook.cmd`,
+`notifications.alert_cmd`, `notifications.channels`, `sources`) accept JSON
+arrays, and JSON `null` clears the list (same as in the config file).
+Environment values take precedence over the config file; defaults and all
+validation rules apply unchanged. Values that break a config rule fail with
+that rule's usual config-key message, while unparseable environment values,
+unreadable `_FILE` paths and `VAR`/`VAR_FILE` conflicts fail config load naming
+the variable. Legacy flat variable names are simply ignored like other unknown
+`JOBS_COLLECTOR_*` variables. The config file is still required.
 
-Each `JOBS_COLLECTOR_<UPPER_JSON_KEY>` value may instead be supplied from a file
-whose path is in `JOBS_COLLECTOR_<UPPER_JSON_KEY>_FILE` (for example
-`JOBS_COLLECTOR_NATS_URL_FILE`, or `JOBS_COLLECTOR_NOTIFICATIONS_FILE` holding the
-JSON array containing a secret notification URL). File contents are used as the
-value with trailing CR/LF bytes removed; an empty `_FILE` path is rejected and
-read failures fail config load naming the `_FILE` variable. Setting both the
-direct variable and its `_FILE` companion is an error. Note that
-`JOBS_COLLECTOR_NATS_CREDS_FILE` directly overrides `nats_creds_file`, so its
-file-backed companion is `JOBS_COLLECTOR_NATS_CREDS_FILE_FILE`.
+Each `JOBS_COLLECTOR_<UPPER_PATH>` value may instead be supplied from a file
+whose path is in `JOBS_COLLECTOR_<UPPER_PATH>_FILE` (for example
+`JOBS_COLLECTOR_DELIVERY_NATS_URL_FILE`, or
+`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS_FILE` holding the JSON array containing a
+secret notification URL). File contents are used as the value with trailing
+CR/LF bytes removed; an empty `_FILE` path is rejected and read failures fail
+config load naming the `_FILE` variable. Setting both the direct variable and
+its `_FILE` companion is an error. Note that
+`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE` directly overrides
+`delivery.nats.creds_file`, so its file-backed companion is
+`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE_FILE`.
 
 ## Source configuration and adapter contract
 
@@ -249,9 +269,9 @@ error.
   base; any fetch/parse failure → `sitemap_fetch_failed` (or
   `sitemap_index_invalid`) and pass incomplete. Dedup reqIds; probe `TotalHits`;
   if OK and total differs → `count_mismatch`. If `!backfill_done` and
-  `backfill_emit=false`, seed unseen reqIds as baseline (`discovery:"sitemap"`,
+  `polling.backfill_emit=false`, seed unseen reqIds as baseline (`discovery:"sitemap"`,
   empty event ID/detected, `detail_complete:true`,
-  `delivery_status:"delivered"`); with `backfill_emit=true` emit them. On complete
+  `delivery_status:"delivered"`); with `polling.backfill_emit=true` emit them. On complete
   pass advance `backfill_done`/`last_full_at`; update `last_seen_at` for seen
   reqIds. Unseen reqIds emit sorted ascending with discovery `"sitemap"`.
 - **RBC mapping:** `url` and `canonical_url` are the canonical RBC URL;
@@ -277,14 +297,14 @@ or directories. Native posting IDs are the numeric trailing path segment of
 `/<numeric-id>/` (trailing slash optional); the daemon assigns
 `<source.id>:<numeric-id>`.
 
-- **HTTP:** every request uses `user_agent`; search/detail send
+- **HTTP:** every request uses `http.user_agent`; search/detail send
   `Accept: text/html,application/xhtml+xml`, feed sends
   `Accept: application/rss+xml,application/xml;q=0.9,text/xml;q=0.8`.
   Decoded body caps are 2 MiB for search and detail and 64 MiB for the
   streaming RSS feed (gzip is decoded by the transport before the cap). Retries
-  follow `max_retries` with retryable 429/5xx, non-retryable 403/other non-200,
+  follow `http.max_retries` with retryable 429/5xx, non-retryable 403/other non-200,
   `Retry-After` seconds capped at 120s, and exponential 2s,4s,8s,16s... capped
-  at 30s. Detail GETs are globally serialized with `detail_min_interval_ms`
+  at 30s. Detail GETs are globally serialized with `http.detail_min_interval_ms`
   between request starts. Context cancellation interrupts requests, backoff and
   throttling and yields an incomplete pass without a new failure anomaly.
   Errors contain only operation/URL/status or XML/HTML structure diagnostics;
@@ -413,17 +433,17 @@ newline. Key order:
 
 ### Modes and hook
 
-`delivery_mode:"spool"` (default) writes the event file and, if `hook_cmd` is
+`delivery.mode:"spool"` (default) writes the event file and, if `delivery.hook.cmd` is
 non-empty, executes it with appended positional args `<event_id> <abs event path>
-<sha256>`, working directory `state_dir`, env inherited, timeout
-`hook_timeout_seconds`, killing the process group on timeout/context cancel. Empty
-`hook_cmd` is valid: the spool file is the delivery and the pending record clears
-on success. `delivery_mode:"nats"` publishes the exact event bytes to NATS; the
+<sha256>`, working directory `paths.state_dir`, env inherited, timeout
+`delivery.hook.timeout_seconds`, killing the process group on timeout/context cancel. Empty
+`delivery.hook.cmd` is valid: the spool file is the delivery and the pending record clears
+on success. `delivery.mode:"nats"` publishes the exact event bytes to NATS; the
 hook is not invoked in this mode. Only one sink is active.
 
 Logs use explicit hook terminology: `hook_ok` / `hook_failed`; failures include
 error detail (captured stderr capped at 512 bytes) and retry under the delivery
-deadline. Spool-only runs with empty `hook_cmd` log `event_spooled`.
+deadline. Spool-only runs with empty `delivery.hook.cmd` log `event_spooled`.
 Pending records whose stored sink does not match the configured delivery mode
   are not delivered; they are marked `failed` with a `delivery_sink_mismatch`
   error.
@@ -435,12 +455,12 @@ Pending records whose stored sink does not match the configured delivery mode
   `nats_unavailable` is logged at error with error detail, health is degraded,
   and ingestion queues until outbox caps with retry/backoff.
 - Configured stream is ensured on first publish: if missing, create with file
-  storage, replica 1, subjects `<nats_subject_prefix>.>`; if existing, require
+  storage, replica 1, subjects `<delivery.nats.subject_prefix>.>`; if existing, require
   that exact subject filter and refuse to mutate an incompatible stream.
-- Publish subject `<nats_subject_prefix>.<source>`, payload exact event JSON,
+- Publish subject `<delivery.nats.subject_prefix>.<source>`, payload exact event JSON,
   header `Content-Type: application/json`, `Nats-Msg-Id: <event_id>`, and wait
-  for JetStream publisher acknowledgement with `nats_publish_timeout_seconds`.
-- Credentials from `nats_url` are redacted from error text; `nats_creds_file` may
+  for JetStream publisher acknowledgement with `delivery.nats.publish_timeout_seconds`.
+- Credentials from `delivery.nats.url` are redacted from error text; `delivery.nats.creds_file` may
   provide NATS user credentials.
 - Single-node JetStream file storage is the chosen durability boundary: accepted
   messages survive a NATS process restart; host/disk loss of the broker is
@@ -451,7 +471,7 @@ Pending records whose stored sink does not match the configured delivery mode
 
 - At event creation, state stores `seen` (event metadata, `detail_complete`,
   `delivery_status:"pending"`) and `pending_delivery` with sink, path, sha256,
-  attempts, `next_try_at`, `expires_at` (`detected_at + delivery_max_age_seconds`,
+  attempts, `next_try_at`, `expires_at` (`detected_at + delivery.max_age_seconds`,
   default 24h), and exact event bytes. State saves before the event file write.
 - Immediate first attempt; on failure increment attempts and retry after
   `min(30s * 2^(attempts-1), 30m)`. On retry, the event file is verified and
@@ -461,7 +481,7 @@ Pending records whose stored sink does not match the configured delivery mode
   `delivery_expired` at error level with `event_id`, `posting_id`, `source`,
   `sink`, `attempts`, `expires_at`, and error.
 - Success removes pending, sets `delivery_status:"delivered"`, saves, and logs
-  `hook_ok`, `event_spooled` (empty `hook_cmd`), or `nats_published`. Failure logs
+  `hook_ok`, `event_spooled` (empty `delivery.hook.cmd`), or `nats_published`. Failure logs
   `hook_failed` or `nats_publish_failed` at error with attempts, next try time,
   and error.
 - Pending delivery survives provider removal; v2 migrated pending records use
@@ -477,14 +497,14 @@ Pending records whose stored sink does not match the configured delivery mode
 
 ### Backpressure and retention
 
-- Outbox caps: `outbox_max_events` (1000) and `outbox_max_bytes` (64 MiB) count
+- Outbox caps: `delivery.outbox.max_events` (1000) and `delivery.outbox.max_bytes` (64 MiB) count
   pending entries and stored event payload bytes. Before discovery passes and
   before each new emission, if either cap is reached, pause discovery (do not
   consume unseen items; complete pass metadata is not advanced), continue
   retries/cleanup, log `outbox_full` with counts, and mark health degraded.
   Capacity freeing publishes `outbox_resumed`.
 - NATS mode: terminal event files (`delivered`, `expired`, `failed`, not pending)
-  older than `event_retention_seconds` by file mtime are removed during cleanup;
+  older than `delivery.event_retention_seconds` by file mtime are removed during cleanup;
   pending and unknown files are never removed. Cleanup errors log
   `audit_cleanup_failed`. Local spool files are not auto-deleted.
 
@@ -511,11 +531,11 @@ Pending records whose stored sink does not match the configured delivery mode
     kind`, body message plus sorted scalar fields, tags `warning`, priority 4.
     Multiple anomalies from one pass are combined into one digest
     (`AnomalyDigestMessage`) with title `jobs-collector anomaly [source]: <kind>
-    (<count>)` or `<count> anomalies`; logs and `alert_cmd` still receive every
+    (<count>)` or `<count> anomalies`; logs and `notifications.alert_cmd` still receive every
     anomaly. Duplicate anomaly notifications are suppressed per source + kind +
-    slice/sitemap for `notify_anomaly_cooldown_seconds` (default 3600).
+    slice/sitemap for `notifications.anomaly_cooldown_seconds` (default 3600).
     `count_mismatch` is excluded from notifications unless
-    `notify_count_mismatch:true`; it remains logged and sent to `alert_cmd`.
+    `notifications.count_mismatch:true`; it remains logged and sent to `notifications.alert_cmd`.
   - Significant events (`SignificantMessage`): `delivery_expired`,
     `delivery_sink_mismatch`, `event_file_missing`, `outbox_full`,
     `nats_unavailable`, `nats_connected` with scalar fields as body, priority
@@ -539,7 +559,7 @@ Pending records whose stored sink does not match the configured delivery mode
 
 Anomalies from provider results are logged as `warn` JSON lines
 `{"ts":"<RFC3339 ms UTC>","level":"warn","event":"anomaly","message":"[<source-id>] ...","kind":"...","source":"...", ...scalar context}`
-and, if `alert_cmd` is non-empty, executed as `alert_cmd <kind> <message>` with
+and, if `notifications.alert_cmd` is non-empty, executed as `notifications.alert_cmd <kind> <message>` with
 timeout 30s; alert failures log `alert_failed` with `kind`, `source`, and
 `error`, non-fatal.
 
@@ -559,7 +579,7 @@ credentials, or full page bodies.
 
 ## Health endpoint
 
-Opt-in via non-empty `health_addr`; daemon binds at startup (configured `:0`
+Opt-in via non-empty `health.addr`; daemon binds at startup (configured `:0`
 exposes ephemeral port in `health_listening` log); bind failure is fatal. Server
 starts after state/inbox setup and shuts down on exit with 5 s header timeout and
 5 s graceful shutdown. Root `GET /` serves the existing plain-text health index;
@@ -590,7 +610,7 @@ Status precedence/codes:
 - `degraded` (503) — outbox full (`reason:"outbox_full"`) or NATS sink error
   (`reason:"nats_unavailable"`).
 - `starting` (503) — no completed cycle yet and not degraded.
-- `stale` (503) — last successful cycle older than `2 * fast_interval_seconds`
+- `stale` (503) — last successful cycle older than `2 * polling.fast_interval_seconds`
   (`reason:"stale"`).
 - `ok` (200) — recent cycle and no degradation.
 
@@ -599,7 +619,7 @@ config, credentials, or posting content. The heartbeat is marked only after a
 full cycle (passes, pending deliveries, cleanup) completes without cancellation;
 degradation overrides success.
 
-## State file `{state_dir}/state.json` (version 3)
+## State file `{paths.state_dir}/state.json` (version 3)
 
 ```json
 {
@@ -698,14 +718,14 @@ degradation overrides success.
 - `internal/daemon`: `Run(ctx, cfg, once, full, stderr) error`; internal provider/sink seams for fake tests; health server/tracker.
 - `internal/termui`: human TTY log presentation; non-TTY JSON preserved.
 
-HTTP behavior (RBC client): every request `User-Agent: <config.user_agent>`;
+HTTP behavior (RBC client): every request `User-Agent: <config.http.user_agent>`;
 `/widgets` adds JSON content/accept and `Referer`/`Origin` from base URL; detail
 GET `Accept: text/html`; sitemap GET `Accept: application/xml`. Timeouts
-`request_timeout_seconds`; retries `max_retries` with backoff/Retry-After bounded;
+`http.request_timeout_seconds`; retries `http.max_retries` with backoff/Retry-After bounded;
 body caps protect memory. Detail requests serialized with
-`detail_min_interval_ms` throttle per adapter.
+`http.detail_min_interval_ms` throttle per adapter.
 
-HTTP behavior (Scotiabank client): every request `User-Agent: <config.user_agent>`;
+HTTP behavior (Scotiabank client): every request `User-Agent: <config.http.user_agent>`;
 search/detail `Accept: text/html,application/xhtml+xml`; feed
 `Accept: application/rss+xml,application/xml;q=0.9,text/xml;q=0.8`. Timeouts,
 retry/backoff and detail throttle follow the same config bounds; decoded body
@@ -714,12 +734,12 @@ caps are 2 MiB search/detail and 64 MiB streaming feed.
 ## Deployment
 
 Checked-in `config.example.yaml` targets
-`state_dir: "/home/forge/src/jobs-collector/tmp"`,
-`inbox_dir: "/home/forge/src/jobs-collector/tmp/inbox"`, `delivery_mode: "nats"`,
-`nats_url: "nats://127.0.0.1:4222"`, `hook_cmd: []`,
-`health_addr: "127.0.0.1:8080"`, `notifications: [{"type":"ntfy"}]` targeting
+`paths.state_dir: "/home/forge/src/jobs-collector/tmp"`,
+`paths.inbox_dir: "/home/forge/src/jobs-collector/tmp/inbox"`, `delivery.mode: "nats"`,
+`delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
+`health.addr: "127.0.0.1:8080"`, `notifications.channels: [{"type":"ntfy"}]` targeting
 `https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The default delivery
-mode is still `spool`; NATS users configure `delivery_mode:"nats"` and `nats_*`.
+mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
 Future systemd deploy artifact name is `jobs-collector.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.
 

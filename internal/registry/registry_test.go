@@ -10,24 +10,38 @@ import (
 
 func baseConfig(sources ...config.SourceConfig) config.Config {
 	return config.Config{
-		StateDir:                  "/tmp/jobs-collector-state",
-		InboxDir:                  "/tmp/jobs-collector-inbox",
-		UserAgent:                 "TestAgent/1.0",
-		FastIntervalSeconds:       45,
-		FullIntervalSeconds:       3600,
-		RequestTimeoutSeconds:     20,
-		MaxRetries:                3,
-		DetailMinIntervalMS:       1000,
-		DeliveryMode:              config.DefaultDeliveryMode,
-		DeliveryMaxAgeSeconds:     config.DefaultDeliveryMaxAgeSeconds,
-		OutboxMaxEvents:           config.DefaultOutboxMaxEvents,
-		OutboxMaxBytes:            config.DefaultOutboxMaxBytes,
-		EventRetentionSeconds:     config.DefaultEventRetentionSeconds,
-		HookTimeoutSeconds:        config.DefaultHookTimeoutSeconds,
-		NatsStream:                config.DefaultNatsStream,
-		NatsSubjectPrefix:         config.DefaultNatsSubjectPrefix,
-		NatsPublishTimeoutSeconds: config.DefaultNatsPublishTimeoutSecs,
-		Sources:                   sources,
+		Paths: config.PathsConfig{
+			StateDir: "/tmp/jobs-collector-state",
+			InboxDir: "/tmp/jobs-collector-inbox",
+		},
+		Polling: config.PollingConfig{
+			FastIntervalSeconds: 45,
+			FullIntervalSeconds: 3600,
+		},
+		HTTP: config.HTTPConfig{
+			UserAgent:             "TestAgent/1.0",
+			RequestTimeoutSeconds: 20,
+			MaxRetries:            3,
+			DetailMinIntervalMS:   1000,
+		},
+		Delivery: config.DeliveryConfig{
+			Mode:                  config.DefaultDeliveryMode,
+			MaxAgeSeconds:         config.DefaultDeliveryMaxAgeSeconds,
+			EventRetentionSeconds: config.DefaultEventRetentionSeconds,
+			Outbox: config.OutboxConfig{
+				MaxEvents: config.DefaultOutboxMaxEvents,
+				MaxBytes:  config.DefaultOutboxMaxBytes,
+			},
+			Hook: config.HookConfig{
+				TimeoutSeconds: config.DefaultHookTimeoutSeconds,
+			},
+			NATS: config.NATSConfig{
+				Stream:                config.DefaultNatsStream,
+				SubjectPrefix:         config.DefaultNatsSubjectPrefix,
+				PublishTimeoutSeconds: config.DefaultNatsPublishTimeoutSecs,
+			},
+		},
+		Sources: sources,
 	}
 }
 

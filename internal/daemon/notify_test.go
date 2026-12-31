@@ -40,8 +40,8 @@ func TestDaemonSendsPostingNotification(t *testing.T) {
 
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = true
-	cfg.Notifications = []config.NotificationConfig{{
+	cfg.Polling.BackfillEmit = true
+	cfg.Notifications.Channels = []config.NotificationConfig{{
 		Type:           "ntfy",
 		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
@@ -99,9 +99,9 @@ func TestDaemonDigestsAndCooldownsAnomalies(t *testing.T) {
 
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = false
-	cfg.NotifyAnomalyCooldownSeconds = 3600
-	cfg.Notifications = []config.NotificationConfig{{
+	cfg.Polling.BackfillEmit = false
+	cfg.Notifications.AnomalyCooldownSeconds = 3600
+	cfg.Notifications.Channels = []config.NotificationConfig{{
 		Type:           "ntfy",
 		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
@@ -156,8 +156,8 @@ func TestDaemonCountMismatchNotificationPolicy(t *testing.T) {
 
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = false
-	cfg.Notifications = []config.NotificationConfig{{
+	cfg.Polling.BackfillEmit = false
+	cfg.Notifications.Channels = []config.NotificationConfig{{
 		Type:           "ntfy",
 		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
@@ -179,7 +179,7 @@ func TestDaemonCountMismatchNotificationPolicy(t *testing.T) {
 	}
 	mu.Unlock()
 
-	cfg.NotifyCountMismatch = true
+	cfg.Notifications.CountMismatch = true
 	logs = runProvidersCycle(t, cfg, providers, true, true, clock)
 	mu.Lock()
 	defer mu.Unlock()
@@ -201,7 +201,9 @@ func TestDaemonCountMismatchNotificationPolicy(t *testing.T) {
 func TestAnomalyNotificationCooldownExpires(t *testing.T) {
 	clock := newFakeClock()
 	r := &runner{
-		cfg:             config.Config{NotifyAnomalyCooldownSeconds: 3600},
+		cfg: config.Config{Notifications: config.NotificationsConfig{
+			AnomalyCooldownSeconds: 3600,
+		}},
 		now:             clock.Now,
 		anomalyNotified: make(map[string]time.Time),
 	}
@@ -235,8 +237,8 @@ func TestDaemonNotificationFailureDoesNotBlockEvent(t *testing.T) {
 
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
-	cfg.BackfillEmit = true
-	cfg.Notifications = []config.NotificationConfig{{
+	cfg.Polling.BackfillEmit = true
+	cfg.Notifications.Channels = []config.NotificationConfig{{
 		Type:           "ntfy",
 		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,

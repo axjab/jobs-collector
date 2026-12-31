@@ -10,38 +10,57 @@ import (
 const validSource = `{"id": "rbc", "type": "rbc", "options": {"base_url": "https://jobs.rbc.com", "slices": [{"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}, {"name": "keywords-example", "keywords": "analyst"}]}}`
 
 const validConfig = `{
-  "state_dir": "/tmp/jobs-collector-state",
-  "inbox_dir": "/tmp/jobs-collector-inbox",
-  "user_agent": "TestAgent/1.0",
-  "fast_interval_seconds": 45,
-  "full_interval_seconds": 3600,
-  "request_timeout_seconds": 20,
-  "max_retries": 3,
-  "detail_min_interval_ms": 1000,
-  "backfill_emit": false,
-  "delivery_mode": "spool",
-  "delivery_max_age_seconds": 86400,
-  "outbox_max_events": 1000,
-  "outbox_max_bytes": 67108864,
-  "event_retention_seconds": 604800,
-  "hook_timeout_seconds": 60,
-  "hook_cmd": [],
-  "nats_url": "",
-  "nats_stream": "JOBS",
-  "nats_subject_prefix": "jobs.posting",
-  "nats_creds_file": "",
-  "nats_publish_timeout_seconds": 5,
-  "alert_cmd": [],
-  "notify_anomaly_cooldown_seconds": 120,
-  "notify_count_mismatch": true,
+  "paths": {
+    "state_dir": "/tmp/jobs-collector-state",
+    "inbox_dir": "/tmp/jobs-collector-inbox"
+  },
+  "polling": {
+    "fast_interval_seconds": 45,
+    "full_interval_seconds": 3600,
+    "backfill_emit": false
+  },
+  "http": {
+    "user_agent": "TestAgent/1.0",
+    "request_timeout_seconds": 20,
+    "max_retries": 3,
+    "detail_min_interval_ms": 1000
+  },
+  "delivery": {
+    "mode": "spool",
+    "max_age_seconds": 86400,
+    "event_retention_seconds": 604800,
+    "outbox": {
+      "max_events": 1000,
+      "max_bytes": 67108864
+    },
+    "hook": {
+      "timeout_seconds": 60,
+      "cmd": []
+    },
+    "nats": {
+      "url": "",
+      "stream": "JOBS",
+      "subject_prefix": "jobs.posting",
+      "creds_file": "",
+      "publish_timeout_seconds": 5
+    }
+  },
+  "notifications": {
+    "alert_cmd": [],
+    "anomaly_cooldown_seconds": 120,
+    "count_mismatch": true
+  },
   "sources": [
     ` + validSource + `
   ]
 }`
 
 func validConfigWithHealth(addr string) string {
-	return strings.Replace(validConfig, `"alert_cmd": [],`,
-		`"alert_cmd": [],`+"\n  "+`"health_addr": "`+addr+`",`, 1)
+	return strings.Replace(validConfig, `"sources": [`,
+		`"health": {
+    "addr": "`+addr+`"
+  },
+  "sources": [`, 1)
 }
 
 func writeTemp(t *testing.T, content string) string {
@@ -59,34 +78,34 @@ func TestLoadValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load valid: %v", err)
 	}
-	if cfg.StateDir != "/tmp/jobs-collector-state" || cfg.FastIntervalSeconds != 45 ||
+	if cfg.Paths.StateDir != "/tmp/jobs-collector-state" || cfg.Polling.FastIntervalSeconds != 45 ||
 		len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 	if !strings.Contains(string(cfg.Sources[0].Options), `"ottawa-gatineau"`) {
 		t.Fatalf("source options altered: %s", cfg.Sources[0].Options)
 	}
-	if cfg.HealthAddr != "" {
-		t.Fatalf("omitted health_addr = %q, want empty", cfg.HealthAddr)
+	if cfg.Health.Addr != "" {
+		t.Fatalf("omitted health.addr = %q, want empty", cfg.Health.Addr)
 	}
-	if cfg.NotifyAnomalyCooldownSeconds != 120 || !cfg.NotifyCountMismatch {
+	if cfg.Notifications.AnomalyCooldownSeconds != 120 || !cfg.Notifications.CountMismatch {
 		t.Fatalf("unexpected notification policy: cooldown=%d count_mismatch=%v",
-			cfg.NotifyAnomalyCooldownSeconds, cfg.NotifyCountMismatch)
+			cfg.Notifications.AnomalyCooldownSeconds, cfg.Notifications.CountMismatch)
 	}
-	if cfg.DeliveryMode != "spool" || cfg.DeliveryMaxAgeSeconds != 86400 ||
-		cfg.OutboxMaxEvents != 1000 || cfg.OutboxMaxBytes != 67108864 ||
-		cfg.EventRetentionSeconds != 604800 || cfg.HookTimeoutSeconds != 60 ||
-		len(cfg.HookCmd) != 0 {
+	if cfg.Delivery.Mode != "spool" || cfg.Delivery.MaxAgeSeconds != 86400 ||
+		cfg.Delivery.Outbox.MaxEvents != 1000 || cfg.Delivery.Outbox.MaxBytes != 67108864 ||
+		cfg.Delivery.EventRetentionSeconds != 604800 ||
+		cfg.Delivery.Hook.TimeoutSeconds != 60 || len(cfg.Delivery.Hook.Cmd) != 0 {
 		t.Fatalf("unexpected delivery config: %+v", cfg)
 	}
 	for _, addr := range []string{"127.0.0.1:8080", "[::1]:0"} {
-		t.Run("health_addr "+addr, func(t *testing.T) {
+		t.Run("health.addr "+addr, func(t *testing.T) {
 			c, err := Load(writeTemp(t, validConfigWithHealth(addr)))
 			if err != nil {
-				t.Fatalf("Load health_addr %q: %v", addr, err)
+				t.Fatalf("Load health.addr %q: %v", addr, err)
 			}
-			if c.HealthAddr != addr {
-				t.Fatalf("HealthAddr = %q, want %q", c.HealthAddr, addr)
+			if c.Health.Addr != addr {
+				t.Fatalf("Health.Addr = %q, want %q", c.Health.Addr, addr)
 			}
 		})
 	}
@@ -94,79 +113,110 @@ func TestLoadValid(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	minimal := `{
-  "state_dir": "/tmp/s",
-  "inbox_dir": "/tmp/i",
-  "user_agent": "Test/1.0",
-  "fast_interval_seconds": 45,
-  "full_interval_seconds": 3600,
-  "request_timeout_seconds": 20,
-  "max_retries": 0,
-  "detail_min_interval_ms": 0,
-  "backfill_emit": false,
+  "paths": {"state_dir": "/tmp/s", "inbox_dir": "/tmp/i"},
+  "polling": {"fast_interval_seconds": 45, "full_interval_seconds": 3600, "backfill_emit": false},
+  "http": {"user_agent": "Test/1.0", "request_timeout_seconds": 20, "max_retries": 0, "detail_min_interval_ms": 0},
   "sources": [` + validSource + `]
 }`
 	cfg, err := Load(writeTemp(t, minimal))
 	if err != nil {
 		t.Fatalf("Load minimal: %v", err)
 	}
-	if cfg.DeliveryMode != DefaultDeliveryMode || cfg.DeliveryMaxAgeSeconds != DefaultDeliveryMaxAgeSeconds ||
-		cfg.OutboxMaxEvents != DefaultOutboxMaxEvents || cfg.OutboxMaxBytes != DefaultOutboxMaxBytes ||
-		cfg.EventRetentionSeconds != DefaultEventRetentionSeconds || cfg.HookTimeoutSeconds != DefaultHookTimeoutSeconds ||
-		cfg.NatsStream != DefaultNatsStream || cfg.NatsSubjectPrefix != DefaultNatsSubjectPrefix ||
-		cfg.NatsPublishTimeoutSeconds != DefaultNatsPublishTimeoutSecs {
+	if cfg.Delivery.Mode != DefaultDeliveryMode || cfg.Delivery.MaxAgeSeconds != DefaultDeliveryMaxAgeSeconds ||
+		cfg.Delivery.Outbox.MaxEvents != DefaultOutboxMaxEvents || cfg.Delivery.Outbox.MaxBytes != DefaultOutboxMaxBytes ||
+		cfg.Delivery.EventRetentionSeconds != DefaultEventRetentionSeconds ||
+		cfg.Delivery.Hook.TimeoutSeconds != DefaultHookTimeoutSeconds ||
+		cfg.Delivery.NATS.Stream != DefaultNatsStream ||
+		cfg.Delivery.NATS.SubjectPrefix != DefaultNatsSubjectPrefix ||
+		cfg.Delivery.NATS.PublishTimeoutSeconds != DefaultNatsPublishTimeoutSecs {
 		t.Fatalf("defaults not applied: %+v", cfg)
 	}
-	if cfg.NotifyAnomalyCooldownSeconds != DefaultNotifyAnomalyCooldown || cfg.NotifyCountMismatch {
+	if cfg.Notifications.AnomalyCooldownSeconds != DefaultNotifyAnomalyCooldown || cfg.Notifications.CountMismatch {
 		t.Fatalf("notification policy defaults not applied: %+v", cfg)
 	}
-	if len(cfg.Notifications) != 1 || cfg.Notifications[0].Type != "ntfy" ||
-		cfg.Notifications[0].URL != DefaultNtfyURL ||
-		cfg.Notifications[0].TimeoutSeconds != DefaultNotificationTimeoutSecs {
-		t.Fatalf("notification defaults not applied: %+v", cfg.Notifications)
+	if len(cfg.Notifications.Channels) != 1 || cfg.Notifications.Channels[0].Type != "ntfy" ||
+		cfg.Notifications.Channels[0].URL != DefaultNtfyURL ||
+		cfg.Notifications.Channels[0].TimeoutSeconds != DefaultNotificationTimeoutSecs {
+		t.Fatalf("notification defaults not applied: %+v", cfg.Notifications.Channels)
 	}
 }
 
 func TestLoadNotifications(t *testing.T) {
-	with := strings.Replace(validConfig, `"alert_cmd": [],`,
-		`"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"ntfy","url":"http://127.0.0.1:9999/topic","timeout_seconds":7}],`, 1)
+	with := strings.Replace(validConfig, `"count_mismatch": true`,
+		`"count_mismatch": true,`+"\n    "+`"channels": [{"type":"ntfy","url":"http://127.0.0.1:9999/topic","timeout_seconds":7}]`, 1)
 	cfg, err := Load(writeTemp(t, with))
 	if err != nil {
 		t.Fatalf("Load notifications: %v", err)
 	}
-	if len(cfg.Notifications) != 1 || cfg.Notifications[0].URL != "http://127.0.0.1:9999/topic" ||
-		cfg.Notifications[0].TimeoutSeconds != 7 {
-		t.Fatalf("notifications = %+v", cfg.Notifications)
+	if len(cfg.Notifications.Channels) != 1 || cfg.Notifications.Channels[0].URL != "http://127.0.0.1:9999/topic" ||
+		cfg.Notifications.Channels[0].TimeoutSeconds != 7 {
+		t.Fatalf("notifications = %+v", cfg.Notifications.Channels)
 	}
-	disabled := strings.Replace(validConfig, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [],`, 1)
+	disabled := strings.Replace(validConfig, `"count_mismatch": true`,
+		`"count_mismatch": true,`+"\n    "+`"channels": []`, 1)
 	cfg, err = Load(writeTemp(t, disabled))
 	if err != nil {
 		t.Fatalf("Load notifications []: %v", err)
 	}
-	if len(cfg.Notifications) != 0 {
-		t.Fatalf("disabled notifications = %+v", cfg.Notifications)
+	if len(cfg.Notifications.Channels) != 0 {
+		t.Fatalf("disabled notifications = %+v", cfg.Notifications.Channels)
 	}
 }
 
 func TestLoadNatsValid(t *testing.T) {
-	cfg, err := Load(writeTemp(t, strings.Replace(validConfig, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)+""))
+	cfg, err := Load(writeTemp(t, strings.Replace(validConfig, `"mode": "spool"`, `"mode": "nats"`, 1)))
 	if err == nil {
-		t.Fatalf("expected missing nats_url error, got %+v", cfg)
+		t.Fatalf("expected missing nats URL error, got %+v", cfg)
 	}
-	nats := strings.Replace(validConfig, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
-	nats = strings.Replace(nats, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
+	nats := strings.Replace(validConfig, `"mode": "spool"`, `"mode": "nats"`, 1)
+	nats = strings.Replace(nats, `"url": ""`, `"url": "nats://127.0.0.1:4222"`, 1)
 	cfg, err = Load(writeTemp(t, nats))
 	if err != nil {
 		t.Fatalf("Load nats: %v", err)
 	}
-	if cfg.DeliveryMode != "nats" || cfg.NatsURL != "nats://127.0.0.1:4222" {
+	if cfg.Delivery.Mode != "nats" || cfg.Delivery.NATS.URL != "nats://127.0.0.1:4222" {
 		t.Fatalf("unexpected nats config: %+v", cfg)
 	}
 }
 
 func TestLoadRejectsUnknownField(t *testing.T) {
-	bad := strings.Replace(validConfig, `"backfill_emit": false,`, `"backfill_emit": false, "mystery": 1,`, 1)
-	if _, err := Load(writeTemp(t, bad)); err == nil {
-		t.Fatal("expected unknown field error")
+	cases := []struct {
+		name    string
+		edit    func(string) string
+		wantErr string
+	}{
+		{
+			name: "generic top-level field",
+			edit: func(s string) string {
+				return strings.Replace(s, `"sources": [`, `"mystery": 1,`+"\n  "+`"sources": [`, 1)
+			},
+			wantErr: "unknown field",
+		},
+		{
+			name: "legacy flat top-level field",
+			edit: func(s string) string {
+				return strings.Replace(s, `"sources": [`, `"state_dir": "/legacy",`+"\n  "+`"sources": [`, 1)
+			},
+			wantErr: `unknown field "state_dir"`,
+		},
+		{
+			name: "unknown delivery.nats field",
+			edit: func(s string) string {
+				return strings.Replace(s, `"publish_timeout_seconds": 5`, `"publish_timeout_seconds": 5, "bogus": 1`, 1)
+			},
+			wantErr: "unknown field",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeTemp(t, tc.edit(validConfig)))
+			if err == nil {
+				t.Fatalf("expected unknown field error for %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %q, want substring %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 
@@ -186,68 +236,68 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		}},
 		{"negative retries", func(s string) string { return strings.Replace(s, `"max_retries": 3`, `"max_retries": -1`, 1) }},
 		{"invalid delivery mode", func(s string) string {
-			return strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "kafka"`, 1)
+			return strings.Replace(s, `"mode": "spool"`, `"mode": "kafka"`, 1)
 		}},
 		{"negative max age", func(s string) string {
-			return strings.Replace(s, `"delivery_max_age_seconds": 86400`, `"delivery_max_age_seconds": -1`, 1)
+			return strings.Replace(s, `"max_age_seconds": 86400`, `"max_age_seconds": -1`, 1)
 		}},
 		{"negative outbox events", func(s string) string {
-			return strings.Replace(s, `"outbox_max_events": 1000`, `"outbox_max_events": -1`, 1)
+			return strings.Replace(s, `"max_events": 1000`, `"max_events": -1`, 1)
 		}},
 		{"negative outbox bytes", func(s string) string {
-			return strings.Replace(s, `"outbox_max_bytes": 67108864`, `"outbox_max_bytes": -1`, 1)
+			return strings.Replace(s, `"max_bytes": 67108864`, `"max_bytes": -1`, 1)
 		}},
 		{"negative retention", func(s string) string {
 			return strings.Replace(s, `"event_retention_seconds": 604800`, `"event_retention_seconds": -1`, 1)
 		}},
 		{"negative hook timeout", func(s string) string {
-			return strings.Replace(s, `"hook_timeout_seconds": 60`, `"hook_timeout_seconds": -1`, 1)
+			return strings.Replace(s, `"timeout_seconds": 60`, `"timeout_seconds": -1`, 1)
 		}},
 		{"negative anomaly cooldown", func(s string) string {
-			return strings.Replace(s, `"notify_anomaly_cooldown_seconds": 120`, `"notify_anomaly_cooldown_seconds": -1`, 1)
+			return strings.Replace(s, `"anomaly_cooldown_seconds": 120`, `"anomaly_cooldown_seconds": -1`, 1)
 		}},
 		{"empty hook argv0", func(s string) string {
-			return strings.Replace(s, `"hook_cmd": []`, `"hook_cmd": [""]`, 1)
+			return strings.Replace(s, `"cmd": []`, `"cmd": [""]`, 1)
 		}},
 		{"empty alert argv0", func(s string) string {
 			return strings.Replace(s, `"alert_cmd": []`, `"alert_cmd": [""]`, 1)
 		}},
 		{"nats missing url", func(s string) string {
-			return strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
+			return strings.Replace(s, `"mode": "spool"`, `"mode": "nats"`, 1)
 		}},
 		{"nats bad prefix", func(s string) string {
-			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
-			s = strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
-			return strings.Replace(s, `"nats_subject_prefix": "jobs.posting"`, `"nats_subject_prefix": "jobs.>"`, 1)
+			s = strings.Replace(s, `"mode": "spool"`, `"mode": "nats"`, 1)
+			s = strings.Replace(s, `"url": ""`, `"url": "nats://127.0.0.1:4222"`, 1)
+			return strings.Replace(s, `"subject_prefix": "jobs.posting"`, `"subject_prefix": "jobs.>"`, 1)
 		}},
 		{"nats http scheme", func(s string) string {
-			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
-			return strings.Replace(s, `"nats_url": ""`, `"nats_url": "http://localhost:4222"`, 1)
+			s = strings.Replace(s, `"mode": "spool"`, `"mode": "nats"`, 1)
+			return strings.Replace(s, `"url": ""`, `"url": "http://localhost:4222"`, 1)
 		}},
 		{"nats missing host", func(s string) string {
-			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
-			return strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://"`, 1)
+			s = strings.Replace(s, `"mode": "spool"`, `"mode": "nats"`, 1)
+			return strings.Replace(s, `"url": ""`, `"url": "nats://"`, 1)
 		}},
 		{"nats empty server", func(s string) string {
-			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
-			return strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222,"`, 1)
+			s = strings.Replace(s, `"mode": "spool"`, `"mode": "nats"`, 1)
+			return strings.Replace(s, `"url": ""`, `"url": "nats://127.0.0.1:4222,"`, 1)
 		}},
 		{"nats hook configured", func(s string) string {
-			s = strings.Replace(s, `"delivery_mode": "spool"`, `"delivery_mode": "nats"`, 1)
-			s = strings.Replace(s, `"nats_url": ""`, `"nats_url": "nats://127.0.0.1:4222"`, 1)
-			return strings.Replace(s, `"hook_cmd": []`, `"hook_cmd": ["/bin/true"]`, 1)
+			s = strings.Replace(s, `"mode": "spool"`, `"mode": "nats"`, 1)
+			s = strings.Replace(s, `"url": ""`, `"url": "nats://127.0.0.1:4222"`, 1)
+			return strings.Replace(s, `"cmd": []`, `"cmd": ["/bin/true"]`, 1)
 		}},
 		{"negative nats timeout", func(s string) string {
-			return strings.Replace(s, `"nats_publish_timeout_seconds": 5`, `"nats_publish_timeout_seconds": -1`, 1)
+			return strings.Replace(s, `"publish_timeout_seconds": 5`, `"publish_timeout_seconds": -1`, 1)
 		}},
 		{"unknown notification type", func(s string) string {
-			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"email","url":"https://example.test"}],`, 1)
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n    "+`"channels": [{"type":"email","url":"https://example.test"}],`, 1)
 		}},
 		{"invalid notification url", func(s string) string {
-			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"ntfy","url":"ftp://example.test/topic"}],`, 1)
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n    "+`"channels": [{"type":"ntfy","url":"ftp://example.test/topic"}],`, 1)
 		}},
 		{"negative notification timeout", func(s string) string {
-			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"notifications": [{"type":"ntfy","url":"https://ntfy.sh/topic","timeout_seconds":-1}],`, 1)
+			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n    "+`"channels": [{"type":"ntfy","url":"https://ntfy.sh/topic","timeout_seconds":-1}],`, 1)
 		}},
 		{"no sources", func(s string) string {
 			return strings.Replace(s, validSource, "", 1)
@@ -279,14 +329,14 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		{"options string", func(s string) string {
 			return strings.Replace(s, validSource, `{"id": "rbc", "type": "rbc", "options": "rbc"}`, 1)
 		}},
-		{"health_addr with scheme", func(s string) string {
-			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"health_addr": "http://127.0.0.1:8080",`, 1)
+		{"health.addr with scheme", func(s string) string {
+			return strings.Replace(s, `"sources": [`, `"health": {"addr": "http://127.0.0.1:8080"},`+"\n  "+`"sources": [`, 1)
 		}},
-		{"health_addr missing port", func(s string) string {
-			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"health_addr": "127.0.0.1",`, 1)
+		{"health.addr missing port", func(s string) string {
+			return strings.Replace(s, `"sources": [`, `"health": {"addr": "127.0.0.1"},`+"\n  "+`"sources": [`, 1)
 		}},
-		{"health_addr port out of range", func(s string) string {
-			return strings.Replace(s, `"alert_cmd": [],`, `"alert_cmd": [],`+"\n  "+`"health_addr": "localhost:70000",`, 1)
+		{"health.addr port out of range", func(s string) string {
+			return strings.Replace(s, `"sources": [`, `"health": {"addr": "localhost:70000"},`+"\n  "+`"sources": [`, 1)
 		}},
 		{"trailing json", func(s string) string { return s + ` {"x":1}` }},
 	}

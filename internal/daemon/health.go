@@ -119,7 +119,7 @@ func (s *healthServer) Addr() string {
 func startHealthServer(addr string, handler http.Handler, onError func(error)) (*healthServer, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("daemon: listen health_addr: %w", err)
+		return nil, fmt.Errorf("daemon: listen health.addr: %w", err)
 	}
 	srv := &http.Server{
 		Handler:           handler,

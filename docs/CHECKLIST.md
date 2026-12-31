@@ -19,7 +19,7 @@
 - [x] Identity and dedup verified: `PostingID`/`SplitID` round trips including
   native colons and empty-component rejection; emit-once across slices,
   widgets+sitemap, same native ID on two providers, and reruns; per-provider
-  independent baseline seeding with `backfill_emit: false`.
+  independent baseline seeding with `polling.backfill_emit: false`.
 - [x] Adapter contract verified: provider options strictly decoded; unknown
   source type errors before state/inbox creation; `invalid_item` warns and skips;
   daemon enforces `posting.ID`; RBC `Enrich` rejects mismatched detail.
@@ -28,17 +28,17 @@
   `phApp.ddo.jobDetail.data.job`.
 - [x] Anomalies verified: `count_mismatch`, `widgets_failed`,
   `widgets_page_cap`, `widgets_bad_response`, `sitemap_index_invalid`,
-  `sitemap_fetch_failed` logged with `source` and sent to `alert_cmd` with
+  `sitemap_fetch_failed` logged with `source` and sent to `notifications.alert_cmd` with
   `[<source-id>] ` message prefix.
-- [x] Notifications verified: `notifications` config defaults to ntfy at
-  `https://ntfy.sh/jobs-alert`, allows URL override and explicit `[]`
-  disable; unknown channel types/invalid URLs rejected; posting changes and
+- [x] Notifications verified: `notifications.channels` config defaults to ntfy at
+  `https://ntfy.sh/jobs-alert`, allows URL override and explicit
+  `notifications.channels: []` disable; unknown channel types/invalid URLs rejected; posting changes and
   significant events (anomaly, delivery_expired, sink mismatch, event file
   missing, outbox_full, NATS outage/recovery) produce realistic ntfy requests
   with Title/Priority/Tags/Click headers and no description text; anomalies are
   digested per pass, duplicate anomaly notifications are suppressed for
-  `notify_anomaly_cooldown_seconds` (default 3600), and `count_mismatch` is
-  excluded unless `notify_count_mismatch:true`; failures log `notify_failed`
+  `notifications.anomaly_cooldown_seconds` (default 3600), and `count_mismatch` is
+  excluded unless `notifications.count_mismatch: true`; failures log `notify_failed`
   without changing event/delivery state; queue overflow logs `notify_dropped`;
   `just notify-test --url <local capture URL> --type <type>` sends a
   production-formatted sample of each selectable notification type (`--list`
@@ -60,20 +60,21 @@
   rejected, v2 migration preserves seen/meta and converts legacy pending records
   to `pending_delivery` with sink `hook`, v1/unknown versions rejected without
   rewrite.
-- [x] Optional `/health` verified: empty `health_addr` disables it; valid TCP
+- [x] Optional `/health` verified: empty `health.addr` disables it; valid TCP
   host:port syntax accepted and malformed values rejected; GET returns 503
   starting/stale/degraded and 200 ok with JSON headers, 404 unknown path, 405 +
   Allow GET for other methods, bind failure is fatal, lifecycle logs emitted,
   no sensitive content in responses.
 - [x] Untrusted content treated as data; logs contain no description
-  text/secrets; writes confined to `state_dir` and `inbox_dir`.
+  text/secrets; writes confined to `paths.state_dir` and `paths.inbox_dir`.
 - [x] Malformed adapter config CLI check leaves no state/inbox dirs; v1 state CLI
   check exits 1 with unchanged bytes; operability audit passes.
-- [x] Config environment overrides verified: `JOBS_COLLECTOR_<UPPER_JSON_KEY>`
-  applies after file decoding and before defaults/validation; strings, base-10
-  integers, booleans, JSON list values (including `null` clearing), and `_FILE`
-  companions override file values; empty `_FILE` paths, unreadable files, and
-  `VAR`/`VAR_FILE` conflicts fail naming the variable; unknown variables are
+- [x] Config environment overrides verified: `JOBS_COLLECTOR_<UPPER_PATH>`
+  (dotted config path upper-cased with dots as underscores) applies after file
+  decoding and before defaults/validation; strings, base-10 integers, booleans,
+  JSON list values (including `null` clearing), and `_FILE` companions override
+  file values; empty `_FILE` paths, unreadable files, and `VAR`/`VAR_FILE`
+  conflicts fail naming the variable; unknown and legacy flat variables are
   ignored; `--config` remains required; `just notify-test <config>` inherits
   overrides through `config.Load`.
 - [x] YAML config loading verified: lowercase `.yaml`/`.yml` suffixes decode as

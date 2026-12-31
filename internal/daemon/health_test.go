@@ -62,7 +62,7 @@ func (g *gatedProvider) Fast(ctx context.Context) source.Result {
 func TestHealthEndpointLifecycle(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
-	cfg.HealthAddr = "127.0.0.1:0"
+	cfg.Health.Addr = "127.0.0.1:0"
 	seedState(t, cfg, nil)
 
 	release := make(chan struct{})
@@ -234,7 +234,7 @@ func TestHealthEndpointLifecycle(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	clock.Advance(2*time.Duration(cfg.FastIntervalSeconds)*time.Second + time.Nanosecond)
+	clock.Advance(2*time.Duration(cfg.Polling.FastIntervalSeconds)*time.Second + time.Nanosecond)
 	code, _, body = getHealth("/health")
 	if code != http.StatusServiceUnavailable || body.Status != "stale" ||
 		body.LastSuccessAt == nil || *body.LastSuccessAt != wantTS {

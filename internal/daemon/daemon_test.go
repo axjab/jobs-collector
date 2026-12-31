@@ -64,24 +64,38 @@ func testConfig(t *testing.T, baseURL string, slices ...testSlice) config.Config
 		t.Fatal(err)
 	}
 	return config.Config{
-		StateDir:                  filepath.Join(root, "state"),
-		InboxDir:                  filepath.Join(root, "inbox"),
-		UserAgent:                 "TestBrowser/1.0",
-		FastIntervalSeconds:       45,
-		FullIntervalSeconds:       3600,
-		RequestTimeoutSeconds:     5,
-		MaxRetries:                2,
-		DetailMinIntervalMS:       0,
-		DeliveryMode:              config.DefaultDeliveryMode,
-		DeliveryMaxAgeSeconds:     config.DefaultDeliveryMaxAgeSeconds,
-		OutboxMaxEvents:           config.DefaultOutboxMaxEvents,
-		OutboxMaxBytes:            config.DefaultOutboxMaxBytes,
-		EventRetentionSeconds:     config.DefaultEventRetentionSeconds,
-		HookTimeoutSeconds:        5,
-		HookCmd:                   []string{"/bin/true"},
-		NatsStream:                config.DefaultNatsStream,
-		NatsSubjectPrefix:         config.DefaultNatsSubjectPrefix,
-		NatsPublishTimeoutSeconds: config.DefaultNatsPublishTimeoutSecs,
+		Paths: config.PathsConfig{
+			StateDir: filepath.Join(root, "state"),
+			InboxDir: filepath.Join(root, "inbox"),
+		},
+		Polling: config.PollingConfig{
+			FastIntervalSeconds: 45,
+			FullIntervalSeconds: 3600,
+		},
+		HTTP: config.HTTPConfig{
+			UserAgent:             "TestBrowser/1.0",
+			RequestTimeoutSeconds: 5,
+			MaxRetries:            2,
+			DetailMinIntervalMS:   0,
+		},
+		Delivery: config.DeliveryConfig{
+			Mode:                  config.DefaultDeliveryMode,
+			MaxAgeSeconds:         config.DefaultDeliveryMaxAgeSeconds,
+			EventRetentionSeconds: config.DefaultEventRetentionSeconds,
+			Outbox: config.OutboxConfig{
+				MaxEvents: config.DefaultOutboxMaxEvents,
+				MaxBytes:  config.DefaultOutboxMaxBytes,
+			},
+			Hook: config.HookConfig{
+				TimeoutSeconds: 5,
+				Cmd:            []string{"/bin/true"},
+			},
+			NATS: config.NATSConfig{
+				Stream:                config.DefaultNatsStream,
+				SubjectPrefix:         config.DefaultNatsSubjectPrefix,
+				PublishTimeoutSeconds: config.DefaultNatsPublishTimeoutSecs,
+			},
+		},
 		Sources: []config.SourceConfig{{
 			ID:      "rbc",
 			Type:    "rbc",
@@ -222,7 +236,7 @@ func runProvidersCycle(t *testing.T, cfg config.Config, providers map[string]sou
 
 func seedState(t *testing.T, cfg config.Config, fn func(*state.State)) {
 	t.Helper()
-	st, err := state.Open(cfg.StateDir)
+	st, err := state.Open(cfg.Paths.StateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +257,7 @@ func seedState(t *testing.T, cfg config.Config, fn func(*state.State)) {
 
 func readStateFile(t *testing.T, cfg config.Config) *state.State {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(cfg.StateDir, "state.json"))
+	data, err := os.ReadFile(filepath.Join(cfg.Paths.StateDir, "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +270,7 @@ func readStateFile(t *testing.T, cfg config.Config) *state.State {
 
 func inboxFiles(t *testing.T, cfg config.Config) []string {
 	t.Helper()
-	entries, err := os.ReadDir(cfg.InboxDir)
+	entries, err := os.ReadDir(cfg.Paths.InboxDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -265,7 +279,7 @@ func inboxFiles(t *testing.T, cfg config.Config) []string {
 	}
 	out := make([]string, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, filepath.Join(cfg.InboxDir, e.Name()))
+		out = append(out, filepath.Join(cfg.Paths.InboxDir, e.Name()))
 	}
 	return out
 }
@@ -444,8 +458,8 @@ func TestBackfillSeedsBaseline(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa-gatineau", SelectedFields: map[string][]string{"city": {"OTTAWA", "GATINEAU"}}})
 
 	logs := runCycle(t, cfg, true, true, clock)
@@ -517,8 +531,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 
 		cfg := testConfig(t, srv.URL)
 		hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
-		cfg.HookCmd = []string{hookScript}
-		cfg.AlertCmd = []string{alertScript}
+		cfg.Delivery.Hook.Cmd = []string{hookScript}
+		cfg.Notifications.AlertCmd = []string{alertScript}
 		setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", SelectedFields: map[string][]string{"city": {"OTTAWA"}}})
 		seedState(t, cfg, nil)
 
@@ -602,7 +616,7 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		defer srv.Close()
 		cfg := testConfig(t, srv.URL)
 		hookScript, _, hookLog, _ := makeHookScripts(t)
-		cfg.HookCmd = []string{hookScript}
+		cfg.Delivery.Hook.Cmd = []string{hookScript}
 		setSlices(t, &cfg, srv.URL,
 			testSlice{Name: "slice-a", Keywords: "advisor"},
 			testSlice{Name: "slice-b", Keywords: "banking"},
@@ -644,7 +658,7 @@ func TestSitemapDiscoversNew(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	hookScript, _, hookLog, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
 		st.Seen["rbc:R-0000187024"] = baselineEntry("R-0000187024", nowStr)
@@ -711,8 +725,8 @@ func TestCountMismatchAlert(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
 		st.Seen["rbc:R-0000187024"] = baselineEntry("R-0000187024", nowStr)
@@ -776,7 +790,7 @@ func TestSitemapFailureAnomaly(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	_, alertScript, _, alertLog := makeHookScripts(t)
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 
 	logs := runCycle(t, cfg, true, true, clock)
 	if findAnomaly(parseLogs(t, logs), "sitemap_fetch_failed") == nil {
@@ -823,7 +837,7 @@ func TestWidgetsPageCap(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	_, alertScript, _, alertLog := makeHookScripts(t)
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "cap-slice", Keywords: "advisor"})
 	nowStr := formatTime(clock.Now())
 	seedState(t, cfg, func(st *state.State) {
@@ -890,8 +904,8 @@ func TestWidgetsRetryAndFailure(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 	setSlices(t, &cfg, srv.URL,
 		testSlice{Name: "forbidden-slice", Keywords: "forbidden"},
 		testSlice{Name: "flaky-slice", Keywords: "flaky"},
@@ -954,9 +968,9 @@ func TestDetailFailureEmitsFinalDegradedEvent(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	cfg.MaxRetries = 0
+	cfg.HTTP.MaxRetries = 0
 	hookScript, _, hookLog, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
 	seedState(t, cfg, nil)
 
@@ -1049,7 +1063,7 @@ func TestHookRetrySameEventID(t *testing.T) {
 		"printf '%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" >> \"$HOOK_LOG\"\n"+
 			"c=$(wc -l < \"$HOOK_LOG\" | tr -d ' ')\n"+
 			"[ \"$c\" -ge 2 ] || exit 1\n")
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
 	seedState(t, cfg, nil)
 
@@ -1131,12 +1145,12 @@ func TestPendingRecreatesMissingFile(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://jobs.rbc.com")
 	hookScript, _, hookLog, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
 	payload := `{"event_id":"` + eventID + `","detected_at":"2026-12-29T21:00:00.000Z","source":"rbc","posting":{"id":"rbc:R-0000195394","url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","canonical_url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","apply_url":null,"company":"RBC","title":"Title","locations":[{"label":"Loc","city":null,"region":null,"country":null}],"work_mode":null,"posted_at":null,"closes_at":null,"description_text":null,"extra":{},"detail_complete":true}}` + "\n"
 	sum := sha256Hex([]byte(payload))
 	nowStr := formatTime(clock.Now())
-	eventPath := filepath.Join(cfg.InboxDir, eventID+".json")
+	eventPath := filepath.Join(cfg.Paths.InboxDir, eventID+".json")
 	seedState(t, cfg, func(st *state.State) {
 		st.Seen["rbc:R-0000195394"] = state.SeenEntry{
 			FirstSeenAt:    nowStr,
@@ -1182,10 +1196,10 @@ func TestPendingRecreatesMissingFile(t *testing.T) {
 
 func TestCorruptStateFatal(t *testing.T) {
 	cfg := testConfig(t, "https://jobs.rbc.com")
-	if err := os.MkdirAll(cfg.StateDir, 0750); err != nil {
+	if err := os.MkdirAll(cfg.Paths.StateDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(cfg.StateDir, "state.json")
+	p := filepath.Join(cfg.Paths.StateDir, "state.json")
 	body := []byte("{not valid json")
 	if err := os.WriteFile(p, body, 0640); err != nil {
 		t.Fatal(err)
@@ -1221,10 +1235,10 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 	defer srv.Close()
 
 	cfg := testConfig(t, srv.URL)
-	cfg.StateDir = filepath.Join(root, "state")
-	cfg.InboxDir = filepath.Join(root, "inbox")
+	cfg.Paths.StateDir = filepath.Join(root, "state")
+	cfg.Paths.InboxDir = filepath.Join(root, "inbox")
 	hookScript, _, _, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
 	seedState(t, cfg, nil)
 
@@ -1277,20 +1291,22 @@ func TestConfigExampleValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.example.yaml invalid: %v", err)
 	}
-	if cfg.StateDir != "/home/forge/src/jobs-collector/tmp" || cfg.InboxDir != "/home/forge/src/jobs-collector/tmp/inbox" ||
-		cfg.DeliveryMode != "nats" || cfg.NatsURL != "nats://127.0.0.1:4222" || len(cfg.HookCmd) != 0 ||
-		cfg.DeliveryMaxAgeSeconds != 86400 || cfg.OutboxMaxEvents != 1000 ||
-		cfg.OutboxMaxBytes != 67108864 || cfg.EventRetentionSeconds != 604800 {
-		t.Fatalf("unexpected example delivery settings: %+v", cfg)
+	if cfg.Paths.StateDir != "/home/forge/src/jobs-collector/tmp" || cfg.Paths.InboxDir != "/home/forge/src/jobs-collector/tmp/inbox" ||
+		cfg.Delivery.Mode != "nats" || cfg.Delivery.NATS.URL != "nats://127.0.0.1:4222" ||
+		len(cfg.Delivery.Hook.Cmd) != 0 ||
+		cfg.Delivery.MaxAgeSeconds != 86400 || cfg.Delivery.Outbox.MaxEvents != 1000 ||
+		cfg.Delivery.Outbox.MaxBytes != 67108864 || cfg.Delivery.EventRetentionSeconds != 604800 {
+		t.Fatalf("unexpected example delivery settings: %+v", cfg.Delivery)
 	}
-	if len(cfg.Notifications) != 1 || cfg.Notifications[0].Type != "ntfy" ||
-		cfg.Notifications[0].URL != config.DefaultNtfyURL ||
-		cfg.Notifications[0].TimeoutSeconds != 10 {
-		t.Fatalf("unexpected example notifications: %+v", cfg.Notifications)
+	if len(cfg.Notifications.Channels) != 1 || cfg.Notifications.Channels[0].Type != "ntfy" ||
+		cfg.Notifications.Channels[0].URL != config.DefaultNtfyURL ||
+		cfg.Notifications.Channels[0].TimeoutSeconds != 10 {
+		t.Fatalf("unexpected example notifications: %+v", cfg.Notifications.Channels)
 	}
-	if cfg.NotifyAnomalyCooldownSeconds != config.DefaultNotifyAnomalyCooldown || cfg.NotifyCountMismatch {
+	if cfg.Notifications.AnomalyCooldownSeconds != config.DefaultNotifyAnomalyCooldown ||
+		cfg.Notifications.CountMismatch {
 		t.Fatalf("unexpected example notification policy: cooldown=%d count_mismatch=%v",
-			cfg.NotifyAnomalyCooldownSeconds, cfg.NotifyCountMismatch)
+			cfg.Notifications.AnomalyCooldownSeconds, cfg.Notifications.CountMismatch)
 	}
 	if len(cfg.Sources) != 2 ||
 		cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" ||
@@ -1395,9 +1411,9 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha", "beta")
-	cfg.BackfillEmit = true
+	cfg.Polling.BackfillEmit = true
 	hookScript, _, hookLog, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	alpha := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
 	beta := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
@@ -1444,9 +1460,9 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha", "beta")
-	cfg.BackfillEmit = false
+	cfg.Polling.BackfillEmit = false
 	hookScript, _, hookLog, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	alpha := &fakeProvider{items: []source.Item{{ExternalID: "1", URL: "https://example.test/job/1", Title: "Alpha 1"}}}
 	beta := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Beta 42"}}}
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
@@ -1515,7 +1531,7 @@ func TestProviderAnomalyIncludesSource(t *testing.T) {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha", "beta")
 	_, alertScript, _, alertLog := makeHookScripts(t)
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 	alpha := &fakeProvider{anomalies: []source.Anomaly{{Kind: "widgets_page_cap", Message: "same message", Fields: map[string]any{"slice": "alpha-slice"}}}}
 	beta := &fakeProvider{anomalies: []source.Anomaly{{Kind: "widgets_page_cap", Message: "same message", Fields: map[string]any{"slice": "beta-slice"}}}}
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
@@ -1564,7 +1580,7 @@ func TestProviderInvalidItemSkipped(t *testing.T) {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
 	hookScript, _, hookLog, _ := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	alpha := &fakeProvider{items: []source.Item{
 		{ExternalID: "", Title: "Bad"},
 		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
@@ -1623,10 +1639,10 @@ func TestScotiabankSourceEndToEnd(t *testing.T) {
 	}
 	cfg := testConfig(t, srv.URL)
 	cfg.Sources = []config.SourceConfig{{ID: "scotiabank", Type: "scotiabank", Options: options}}
-	cfg.BackfillEmit = true
+	cfg.Polling.BackfillEmit = true
 	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
-	cfg.HookCmd = []string{hookScript}
-	cfg.AlertCmd = []string{alertScript}
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
+	cfg.Notifications.AlertCmd = []string{alertScript}
 
 	logs := runCycle(t, cfg, true, false, clock)
 	emitted := 0
@@ -1735,10 +1751,10 @@ func TestUnknownSourceTypeLeavesNoDirectories(t *testing.T) {
 	if !strings.Contains(err.Error(), `source "bad": unknown source type "unknown"`) {
 		t.Fatalf("error = %q", err)
 	}
-	if _, err := os.Stat(cfg.StateDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(cfg.Paths.StateDir); !os.IsNotExist(err) {
 		t.Fatalf("state dir should not be created: %v", err)
 	}
-	if _, err := os.Stat(cfg.InboxDir); !os.IsNotExist(err) {
+	if _, err := os.Stat(cfg.Paths.InboxDir); !os.IsNotExist(err) {
 		t.Fatalf("inbox dir should not be created: %v", err)
 	}
 }

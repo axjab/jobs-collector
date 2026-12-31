@@ -56,15 +56,15 @@ func run(ctx context.Context, cfg config.Config, once, full bool, stderr io.Writ
 }
 
 func defaultPublisherFactory(cfg config.Config) (publisher, error) {
-	timeout := time.Duration(cfg.NatsPublishTimeoutSeconds) * time.Second
+	timeout := time.Duration(cfg.Delivery.NATS.PublishTimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = time.Duration(config.DefaultNatsPublishTimeoutSecs) * time.Second
 	}
 	return natsdeliver.New(natsdeliver.Options{
-		URL:            cfg.NatsURL,
-		Stream:         cfg.NatsStream,
-		SubjectPrefix:  cfg.NatsSubjectPrefix,
-		CredsFile:      cfg.NatsCredsFile,
+		URL:            cfg.Delivery.NATS.URL,
+		Stream:         cfg.Delivery.NATS.Stream,
+		SubjectPrefix:  cfg.Delivery.NATS.SubjectPrefix,
+		CredsFile:      cfg.Delivery.NATS.CredsFile,
 		PublishTimeout: timeout,
 	}), nil
 }
@@ -80,20 +80,20 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	store, err := state.Open(cfg.StateDir)
+	store, err := state.Open(cfg.Paths.StateDir)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
-	if err := os.MkdirAll(cfg.InboxDir, 0750); err != nil {
-		return fmt.Errorf("daemon: create inbox_dir: %w", err)
+	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
+		return fmt.Errorf("daemon: create paths.inbox_dir: %w", err)
 	}
-	inboxAbs, err := filepath.Abs(cfg.InboxDir)
+	inboxAbs, err := filepath.Abs(cfg.Paths.InboxDir)
 	if err != nil {
-		return fmt.Errorf("daemon: abs inbox_dir: %w", err)
+		return fmt.Errorf("daemon: abs paths.inbox_dir: %w", err)
 	}
 	var pub publisher
-	if cfg.DeliveryMode == "nats" {
+	if cfg.Delivery.Mode == "nats" {
 		if sinkFactory == nil {
 			sinkFactory = defaultPublisherFactory
 		}
@@ -120,7 +120,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 		stderr:          stderr,
 		inboxAbs:        inboxAbs,
 		rng:             rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
-		health:          newHealthTracker(now, 2*time.Duration(cfg.FastIntervalSeconds)*time.Second),
+		health:          newHealthTracker(now, 2*time.Duration(cfg.Polling.FastIntervalSeconds)*time.Second),
 		publisher:       pub,
 		anomalyNotified: make(map[string]time.Time),
 	}
@@ -137,11 +137,11 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	}
 	r.refreshHealth()
 
-	if cfg.HealthAddr != "" {
+	if cfg.Health.Addr != "" {
 		mux := http.NewServeMux()
 		mux.Handle("/health", r.health)
 		mux.HandleFunc("/{$}", serveHealthIndex)
-		srv, err := startHealthServer(cfg.HealthAddr, mux, func(err error) {
+		srv, err := startHealthServer(cfg.Health.Addr, mux, func(err error) {
 			r.log("error", "health_server_failed", "health server failed", map[string]any{"error": err.Error()})
 		})
 		if err != nil {
@@ -211,11 +211,11 @@ func sha256Hex(data []byte) string {
 }
 
 func (r *runner) startNotifications() {
-	if len(r.cfg.Notifications) == 0 {
+	if len(r.cfg.Notifications.Channels) == 0 {
 		return
 	}
-	channels := make([]notify.Channel, 0, len(r.cfg.Notifications))
-	for _, nc := range r.cfg.Notifications {
+	channels := make([]notify.Channel, 0, len(r.cfg.Notifications.Channels))
+	for _, nc := range r.cfg.Notifications.Channels {
 		if nc.Type != "ntfy" {
 			continue
 		}
@@ -312,7 +312,7 @@ func (r *runner) handleAnomalies(ctx context.Context, sourceID string, anomalies
 				Fields:  f,
 			})
 		}
-		if len(r.cfg.AlertCmd) > 0 {
+		if len(r.cfg.Notifications.AlertCmd) > 0 {
 			alerts = append(alerts, anomalyAlert{kind: an.Kind, message: msg})
 		}
 	}
@@ -323,17 +323,17 @@ func (r *runner) handleAnomalies(ctx context.Context, sourceID string, anomalies
 		if ctx.Err() != nil {
 			return
 		}
-		if err := deliver.Alert(ctx, r.cfg.AlertCmd, alertTimeout, al.kind, al.message); err != nil {
+		if err := deliver.Alert(ctx, r.cfg.Notifications.AlertCmd, alertTimeout, al.kind, al.message); err != nil {
 			r.log("warn", "alert_failed", "alert hook failed", map[string]any{"kind": al.kind, "source": sourceID, "error": err.Error()})
 		}
 	}
 }
 
 func (r *runner) shouldNotifyAnomaly(sourceID string, an source.Anomaly) bool {
-	if an.Kind == "count_mismatch" && !r.cfg.NotifyCountMismatch {
+	if an.Kind == "count_mismatch" && !r.cfg.Notifications.CountMismatch {
 		return false
 	}
-	cooldownSeconds := r.cfg.NotifyAnomalyCooldownSeconds
+	cooldownSeconds := r.cfg.Notifications.AnomalyCooldownSeconds
 	if cooldownSeconds <= 0 {
 		cooldownSeconds = config.DefaultNotifyAnomalyCooldown
 	}
@@ -489,7 +489,7 @@ func (r *runner) runLoop(ctx context.Context) error {
 }
 
 func (r *runner) sleepFast(ctx context.Context) error {
-	interval := time.Duration(r.cfg.FastIntervalSeconds) * time.Second
+	interval := time.Duration(r.cfg.Polling.FastIntervalSeconds) * time.Second
 	jitter := interval / 10
 	d := interval
 	if jitter > 0 {
@@ -514,7 +514,7 @@ func (r *runner) fullDue(sourceID string) bool {
 	if !ok {
 		return true
 	}
-	return !r.now().Before(last.Add(time.Duration(r.cfg.FullIntervalSeconds) * time.Second))
+	return !r.now().Before(last.Add(time.Duration(r.cfg.Polling.FullIntervalSeconds) * time.Second))
 }
 
 func (r *runner) normalizeItems(sourceID string, res source.Result) []source.Item {
@@ -561,7 +561,7 @@ func (r *runner) fullPass(ctx context.Context, sourceID string) error {
 	interrupted := false
 	complete := res.Complete
 
-	if !pm.BackfillDone && !r.cfg.BackfillEmit {
+	if !pm.BackfillDone && !r.cfg.Polling.BackfillEmit {
 		seeded := 0
 		for _, item := range items {
 			if ctx.Err() != nil {
@@ -792,7 +792,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 }
 
 func (r *runner) deliveryMode() string {
-	if r.cfg.DeliveryMode == "nats" {
+	if r.cfg.Delivery.Mode == "nats" {
 		return "nats"
 	}
 	return "spool"
@@ -806,7 +806,7 @@ func (r *runner) currentSink() string {
 }
 
 func (r *runner) deliveryMaxAge() time.Duration {
-	secs := r.cfg.DeliveryMaxAgeSeconds
+	secs := r.cfg.Delivery.MaxAgeSeconds
 	if secs <= 0 {
 		secs = config.DefaultDeliveryMaxAgeSeconds
 	}
