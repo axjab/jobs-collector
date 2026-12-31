@@ -103,4 +103,4 @@ iteration notes in `docs/`.
 
 ## Roadmap (later)
 
-- Installation on other hosts.
+- Installation on other hosts: follow the [installation playbook](docs/INSTALL.md).

@@ -72,7 +72,7 @@
 
 ## Roadmap (later)
 
-- Installation on other hosts.
+- Installation on other hosts: follow the [installation playbook](INSTALL.md).
 
 ## i001 — Historical RBC-only draft (superseded)
 

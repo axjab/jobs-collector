@@ -1,0 +1,292 @@
+# jobs-ingress installation playbook
+
+Scope: install the daemon from source on a Linux host with systemd. The repo has
+no installer or systemd unit yet (`deploy/` is empty; installation on other hosts
+is roadmap work), so steps marked **[admin-created]** are files you create from
+the templates below. Only the daemon binary and config are required; NATS and
+ntfy are optional.
+
+Contracts are authoritative in `docs/SPEC.md`.
+
+## 1. Prerequisites
+
+| Requirement | Needed when | Check |
+| --- | --- | --- |
+| Linux x86_64/arm64, systemd | Always | `systemctl --version` |
+| Go 1.26+ | Build host only | `go version` |
+| `just` | Recommended; `just check`/`just build` wrapper | `just --version` |
+| Git | Always | `git --version` |
+| NATS server with JetStream | Only if `delivery_mode: "nats"` | — |
+| Network access to `jobs.rbc.com` | RBC source enabled | — |
+| Network access to ntfy endpoint | Notifications enabled | — |
+
+Build dependencies are resolved through the Go module cache; `go mod download`
+is not run by the justfile, so the first build needs network access or a
+populated module cache.
+
+## 2. Build and verify on the build host
+
+```sh
+cd /path/to/jobs-ingress
+just check        # justfile interface, docs, shell scripts, gofmt, build, vet, offline tests
+just build        # produces bin/jobs-ingress
+test -x bin/jobs-ingress
+```
+
+`just check` makes zero live network calls. If `just` is unavailable:
+
+```sh
+gofmt -l . && go vet ./... && go test ./... && go build -o bin/jobs-ingress ./cmd/jobs-ingress
+```
+
+The binary is the deliverable; `cmd/jobs-ingress-notify` is only for
+`just notify-test` and does not need to be installed.
+
+## 3. Create service account and directories
+
+```sh
+sudo useradd --system --home-dir /var/lib/jobs-ingress --shell /usr/sbin/nologin jobs-ingress
+sudo install -d -m 0750 -o jobs-ingress -g jobs-ingress /var/lib/jobs-ingress
+sudo install -d -m 0750 -o jobs-ingress -g jobs-ingress /var/lib/jobs-ingress/inbox
+sudo install -d -m 0750 -o root -g jobs-ingress /etc/jobs-ingress
+```
+
+The daemon creates `state_dir` and `inbox_dir` itself (mode `0750`), but their
+parent must be writable by the service user. It writes only inside those two
+paths (plus `lock` and `state.json` in `state_dir`); hook commands it invokes
+inherit its privileges. `/etc/jobs-ingress` must be readable by the service
+user.
+
+## 4. Install the binary
+
+```sh
+sudo install -m 0755 -o root -g root bin/jobs-ingress /usr/local/bin/jobs-ingress
+```
+
+## 5. Configure
+
+```sh
+sudo cp config.example.json /etc/jobs-ingress/config.json
+sudo chown root:jobs-ingress /etc/jobs-ingress/config.json
+sudo chmod 0640 /etc/jobs-ingress/config.json
+sudoedit /etc/jobs-ingress/config.json
+```
+
+Decisions to make in the config:
+
+- **Delivery mode** — the example ships with `delivery_mode: "nats"`. Pick one:
+  - **Local spool (simplest, no broker):** set `delivery_mode: "spool"`, keep
+    `hook_cmd: []` (the event file in `inbox_dir` is the delivery), or set
+    `hook_cmd` to an argv array invoked as
+    `<cmd> <event_id> <abs event path> <sha256>` from `state_dir`. NATS fields
+    can remain empty.
+  - **NATS JetStream:** keep `delivery_mode: "nats"`, set `nats_url`
+    (`nats://` or `tls://`), `nats_stream`, `nats_subject_prefix`; `hook_cmd`
+    must be empty. The daemon creates the stream on first publish if missing
+    (file storage, 1 replica, subjects `<prefix>.>`); an existing stream with a
+    different subject filter is a fatal incompatibility. If using credentials,
+    set `nats_creds_file` to a path readable by `jobs-ingress`
+    (mode `0600`, owner `jobs-ingress`).
+- **Directories:** keep `state_dir: "/var/lib/jobs-ingress"` and
+  `inbox_dir: "/var/lib/jobs-ingress/inbox"` for the system install.
+- **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
+  and `keywords`/`selected_fields` are adapter options.
+- **Notifications:** the example sends to the public ntfy topic
+  `https://ntfy.sh/jobs-alert`. Change it to a private topic you control, or set
+  `"notifications": []` to disable them. Notifications are best-effort and
+  never affect event delivery or exit codes.
+- **Health:** keep `health_addr: "127.0.0.1:8080"` for a local probe, change the
+  port if occupied, or set it to `""` to disable. A bind failure is fatal.
+- **Intervals:** example defaults are `fast_interval_seconds: 45`,
+  `full_interval_seconds: 3600`, `delivery_max_age_seconds: 86400`.
+  `backfill_emit: false` records existing postings on first full pass without
+  emitting events; set `true` only if you want the initial crawl emitted.
+- **Unknown fields are rejected**, as is any malformed value. The daemon
+  validates the config before creating or touching state/inbox paths, so a bad
+  config has no side effects.
+
+Secrets and overrides: any top-level key can be set via
+`JOBS_INGRESS_<UPPER_JSON_KEY>` (e.g. `JOBS_INGRESS_NATS_URL`,
+`JOBS_INGRESS_NOTIFICATIONS` as a JSON array). To keep secrets out of the
+environment, set the `_FILE` companion (e.g. `JOBS_INGRESS_NATS_URL_FILE`,
+`JOBS_INGRESS_NOTIFICATIONS_FILE`) pointing to a file readable by the service
+user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The JSON
+config file is always required.
+
+## 6. Pre-install smoke test
+
+Run as the service user with the service stopped. Do **not** run this while the
+systemd unit is active: the daemon holds an exclusive non-blocking `flock` on
+`{state_dir}/lock`, and a second instance exits `1` with `state: lock held`.
+
+```sh
+sudo -u jobs-ingress /usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.json --once --full
+echo $?    # 0 = cycle completed; 1 = fatal (config/state/I/O/lock/NATS incompatibility/health bind); 2 = usage
+sudo -u jobs-ingress test -d /var/lib/jobs-ingress/inbox && echo inbox-ok
+```
+
+This performs a real network pass against configured sources. Expect exit `0`
+even when individual items or deliveries fail (retried or expired per the
+delivery deadline); only fatal errors return `1`. For a no-network check of the
+binary interface, `jobs-ingress` with no arguments must exit `2`.
+
+Optional live notification test (sends a real message; not part of `just check`):
+
+```sh
+just notify-test /etc/jobs-ingress/config.json --list
+just notify-test /etc/jobs-ingress/config.json --type anomaly
+```
+
+## 7. Create the systemd unit **[admin-created]**
+
+`/etc/systemd/system/jobs-ingress.service`:
+
+```ini
+[Unit]
+Description=jobs-ingress job posting watcher
+Wants=network-online.target
+After=network-online.target
+# Add after nats.service if using NATS mode with a local broker.
+
+[Service]
+Type=simple
+User=jobs-ingress
+Group=jobs-ingress
+ExecStart=/usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.json
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+EnvironmentFile=-/etc/jobs-ingress/env
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/jobs-ingress
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Notes:
+
+- `SIGTERM` finishes the current atomic step, saves state, and exits `0`, so
+  normal restarts do not lose in-flight work.
+- `EnvironmentFile` is optional (`-` prefix) and holds `JOBS_INGRESS_*`
+  overrides. Keep it mode `0600`, owner `root`, or prefer `_FILE` secret paths.
+- `ProtectSystem=strict` + `ReadWritePaths` confines the daemon to
+  `state_dir`/`inbox_dir`. If `hook_cmd` or `alert_cmd` needs to write
+  elsewhere, add those paths to `ReadWritePaths` or relax the hardening.
+- Make `TimeoutStopSec` larger than `hook_timeout_seconds` (default 60) if the
+  hook may be slow; otherwise systemd may SIGKILL before graceful shutdown.
+  30 s is enough only when hooks are fast or absent.
+
+## 8. Start and verify
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now jobs-ingress.service
+sudo systemctl status jobs-ingress.service
+```
+
+The process is non-TTY under journald, so stderr is the canonical JSON log
+stream:
+
+```sh
+journalctl -u jobs-ingress -o cat | tail -20 | jq .
+```
+
+Expected on startup: `run_start`, `health_listening` (if `health_addr` set),
+then `full_pass`/`fast_pass`. On a new posting: `event_emitted` followed by
+`event_spooled` (spool, no hook), `hook_ok`, or `nats_published`.
+
+Check health:
+
+```sh
+curl -fsS http://127.0.0.1:8080/health | jq .
+```
+
+Status codes: `starting` 503 until the first full cycle completes (may take as
+long as the full pass), `ok` 200 once recent and undegraded, `stale` 503 when
+the last successful cycle is older than `2 * fast_interval_seconds` (503 also
+for `outbox_full` or `nats_unavailable`). In NATS mode
+`delivery.nats_connected` reports the broker connection.
+
+Verify emergency stop/start once:
+
+```sh
+sudo systemctl restart jobs-ingress.service
+journalctl -u jobs-ingress -n 5 --no-pager
+```
+
+## 9. Optional NATS setup
+
+Only needed for `delivery_mode: "nats"`:
+
+- Run a single-node NATS server with JetStream file storage enabled, reachable
+  at `nats_url`. Single-node durability is the intended first deployment;
+  broker host/disk loss is outside the first implementation.
+- The stream is created automatically on first publish with subjects
+  `<nats_subject_prefix>.>` and file storage, replica 1. Do not pre-create it
+  with a different subject filter — the daemon refuses to mutate an
+  incompatible stream and exits `1`.
+- Payload is the exact event JSON on subject `<prefix>.<source>`, with
+  `Content-Type: application/json` and `Nats-Msg-Id: <event_id>`. Consumers
+  must be idempotent: a crash after publish but before state save can republish
+  the same event. Delivery is at-least-once within `delivery_max_age_seconds`;
+  expired events are deliberate accepted loss.
+- If NATS is unreachable at startup the daemon keeps running, logs
+  `nats_unavailable`, reports health degraded, and queues events until
+  `outbox_max_events` (1000) or `outbox_max_bytes` (64 MiB) is reached, then
+  pauses discovery (`outbox_full`).
+- In NATS mode, terminal event files older than `event_retention_seconds`
+  (7 days) in `inbox_dir` are removed by cleanup; pending and unknown files are
+  never removed.
+
+## 10. Upgrades
+
+```sh
+# On the build host
+just check && just build
+# Backup state first
+sudo systemctl stop jobs-ingress
+sudo cp -a /var/lib/jobs-ingress /var/backups/jobs-ingress-$(date +%F)
+sudo install -m 0755 -o root -g root bin/jobs-ingress /usr/local/bin/jobs-ingress
+sudo systemctl start jobs-ingress
+curl -fsS http://127.0.0.1:8080/health
+```
+
+The state file is `{state_dir}/state.json` (version 3; v2 files are migrated on
+open). State is saved atomically, but keep the backup for rollback. Never copy a
+state file between a running and a new instance without stopping both, and
+never run a manual `--once` while the service is running.
+
+## 11. Uninstall
+
+```sh
+sudo systemctl disable --now jobs-ingress.service
+sudo rm /etc/systemd/system/jobs-ingress.service
+sudo systemctl daemon-reload
+sudo rm /usr/local/bin/jobs-ingress
+sudo rm -r /etc/jobs-ingress
+# Back up first if you may reinstall; this deletes dedup state and spooled events
+sudo rm -r /var/lib/jobs-ingress
+sudo userdel jobs-ingress
+```
+
+## Troubleshooting
+
+| Symptom | Cause / action |
+| --- | --- |
+| Exit `2` | Missing `--config`, unexpected args, or `--full` without `--once` |
+| Exit `1`, `config: ...` | Unknown/malformed field or bad env override; config is validated before any filesystem writes |
+| Exit `1`, `state: lock held` | Another instance is running, or a manual `--once` raced the service; stop the service or use its scheduled cycle |
+| Exit `1`, `listen health_addr` | Port already bound; change `health_addr` or clear it |
+| Exit `1`, NATS stream error | Existing stream's subject filter differs from `<nats_subject_prefix>.>`; recreate the stream or fix the config |
+| Health `starting` for longer than expected | First full pass still running (large source, backfill pending, or slow detail requests); inspect `full_pass` logs |
+| Health `stale` | No completed cycle within `2 * fast_interval_seconds`; check service logs and outbound network access |
+| Health `outbox_full` | Delivery sink unavailable or failing past retry window; check `hook_failed`/`nats_publish_failed` logs and sink |
+| Health `nats_unavailable` | Broker unreachable or credentials rejected; URLs are redacted in logs, verify `nats_url` / `nats_creds_file` |
+| No notifications | Notifications are best-effort and silent on success; check `notify_failed`/`notify_dropped` logs, `notifications: []`, and the ntfy URL |
+| `delivery_expired` | Event exceeded `delivery_max_age_seconds` (default 24 h) without sink success; delivery is deliberately dropped after the deadline |
+| `delivery_sink_mismatch` | Pending records were created under a different delivery mode; expected after switching spool↔NATS, they are marked failed |
