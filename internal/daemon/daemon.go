@@ -19,7 +19,6 @@ import (
 	"jobscollector/internal/config"
 	"jobscollector/internal/deliver"
 	"jobscollector/internal/event"
-	"jobscollector/internal/filter"
 	"jobscollector/internal/natsdeliver"
 	"jobscollector/internal/notify"
 	"jobscollector/internal/registry"
@@ -81,6 +80,10 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	if stderr == nil {
 		stderr = io.Discard
 	}
+	filterState, initialFilter, err := newRunnerFilter(cfg)
+	if err != nil {
+		return err
+	}
 	store, err := state.Open(cfg.Paths.StateDir)
 	if err != nil {
 		return err
@@ -115,7 +118,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	r := &runner{
 		cfg:             cfg,
 		st:              store,
-		filter:          filter.New(cfg.Filter),
+		filter:          filterState,
 		providers:       providers,
 		sourceIDs:       sourceIDs,
 		now:             now,
@@ -129,7 +132,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	r.startNotifications()
 	defer r.stopNotifications()
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
-	if cfg.Filter.ExplicitlyEmpty() {
+	if initialFilter.ExplicitlyEmpty() {
 		r.log("warn", "filter_empty", "filter configured without conditions; matching every posting", nil)
 	}
 	if r.publisher != nil {
@@ -178,7 +181,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 type runner struct {
 	cfg             config.Config
 	st              *state.Store
-	filter          *filter.Matcher
+	filter          *filterReloader
 	providers       map[string]source.Provider
 	sourceIDs       []string
 	now             func() time.Time
@@ -546,6 +549,7 @@ func (r *runner) normalizeItems(sourceID string, res source.Result) []source.Ite
 }
 
 func (r *runner) fullPass(ctx context.Context, sourceID string) error {
+	r.reloadFilter()
 	if r.outboxFull() {
 		r.noteOutboxBlocked()
 		return nil
@@ -650,6 +654,7 @@ func (r *runner) fullPass(ctx context.Context, sourceID string) error {
 }
 
 func (r *runner) fastPass(ctx context.Context, sourceID string) error {
+	r.reloadFilter()
 	if r.outboxFull() {
 		r.noteOutboxBlocked()
 		return nil

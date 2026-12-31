@@ -205,13 +205,18 @@ enables the default ntfy channel; an explicitly decoded
 `notifications.channels: []` disables notifications.
 
 `filter` is optional; omitting the `filter` key matches every posting and
-preserves current behavior. When present it is a strict mapping with an
-optional `include` allowlist and an optional `exclude` denylist; absent, null,
-or empty `include` allows every posting, and absent, null, or empty `exclude`
-means no exclusions. An explicitly supplied empty filter (`filter: {}` or
-`filter: null`) is valid, matches every posting, and logs `filter_empty` at
-warn at daemon startup. Each condition is a mapping with `field` plus exactly
-one matcher:
+preserves current behavior. Alternatively, `filter_file` is an optional path
+to a standalone filter file containing the same mapping schema; `filter` and
+`filter_file` are mutually exclusive. `filter_file` is decoded strictly as
+YAML (`.json` paths decode as strict JSON; JSON is valid YAML) and loaded at
+startup, then hot-reloaded at pass boundaries as described in Posting filter.
+When present, inline `filter` is a strict mapping with an optional `include`
+allowlist and an optional `exclude` denylist; absent, null, or empty `include`
+allows every posting, and absent, null, or empty `exclude` means no exclusions.
+An explicitly supplied empty filter (`filter: {}` or `filter: null`, including
+an empty filter file) is valid, matches every posting, and logs `filter_empty`
+at warn at startup or reload. Each condition is a mapping with `field` plus
+exactly one matcher:
 
 - Text fields `title`, `company`, `description_text`, and `location` require
   `containing`: a non-empty list of non-empty substring tokens (tokens that
@@ -232,11 +237,13 @@ After file decoding and before defaults and validation, `config.Load` applies
 environment overrides for any leaf config key whose variable
 `JOBS_COLLECTOR_<UPPER_PATH>` is present, where `<UPPER_PATH>` is the dotted
 YAML/JSON path joined with underscores and upper-cased (group objects such as
-`paths` or `delivery` cannot be overridden as a whole; `filter` is the sole
-exception: `JOBS_COLLECTOR_FILTER` holds the complete filter mapping as YAML,
-with JSON accepted because JSON is valid YAML, decoded with the same strict
-schema and validated identically, and `JOBS_COLLECTOR_FILTER_FILE` provides the
-same value from a file. There are no nested filter condition variables such as
+`paths` or `delivery` cannot be overridden as a whole; `filter`/`filter_file`
+are the sole exception: `JOBS_COLLECTOR_FILTER` holds the complete inline filter
+mapping as YAML (JSON accepted because JSON is valid YAML, decoded with the same
+strict schema and validated identically), while `JOBS_COLLECTOR_FILTER_FILE`
+holds the path to the standalone hot-reloaded filter file. Those two variables
+are mutually exclusive, and either overrides the config file's
+`filter`/`filter_file`. There are no nested filter condition variables such as
 `JOBS_COLLECTOR_FILTER_INCLUDE`). For example
 `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`, `delivery.nats.url` →
 `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
@@ -262,7 +269,9 @@ config load naming the `_FILE` variable. Setting both the direct variable and
 its `_FILE` companion is an error. Note that
 `JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE` directly overrides
 `delivery.nats.creds_file`, so its file-backed companion is
-`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE_FILE`.
+`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE_FILE`. `JOBS_COLLECTOR_FILTER_FILE` is
+the exception to the companion convention: it names the hot-reloaded filter file
+path itself rather than the content of `JOBS_COLLECTOR_FILTER`.
 
 ## Source configuration and adapter contract
 
@@ -474,7 +483,25 @@ enrichment attempts: the enriched posting on success, or the provider
 Filtering never pre-filters `source.Item`, so detail enrichment still runs for
 unseen postings that will be filtered out. An omitted or explicitly empty
 filter matches every posting; an explicitly empty filter also logs
-`filter_empty` at warn at daemon startup.
+`filter_empty` at warn at startup or reload.
+
+When `filter_file` is configured instead of inline `filter`, the standalone
+mapping file is loaded and strictly validated at startup like a config field.
+At the start of every per-source Full and Fast pass (a pass boundary), the
+daemon stats the file and checks inode identity (`os.SameFile`), mode, size,
+and modification time; a changed file is re-read, strictly decoded and
+validated, and its compiled matcher is swapped atomically. Atomic file replacement
+(rename) is therefore picked up on the next pass boundary; no watcher dependency
+or per-posting file access exists. A valid changed file logs `filter_reloaded` at
+info, and an explicitly empty reload also logs `filter_empty` at warn. A missing,
+unreadable, malformed, or invalid update keeps the previous matcher, logs
+`filter_reload_failed` at warn with sanitized `error` text that never includes
+filter tokens, and retries on later passes; identical repeated failures are
+logged once until the failure state changes or a reload succeeds. Hot reload has
+the same ledger semantics as any filter edit: it only affects newly discovered
+unseen postings; already-seen delivered or filtered entries are never replayed
+or re-evaluated. Reload happens at pass boundaries, so an in-flight pass
+continues under the prior matcher snapshot.
 
 Evaluation order is include matching followed by exclusion checking:
 
@@ -507,8 +534,8 @@ record, spool/NATS delivery, hook call, or notification. It is saved once as
 `detail_complete` from enrichment, and the observed discovery, and logs
 `event_filtered` at info with only `posting_id`, `source`, and `discovery`.
 Later passes skip it like any other seen entry (Full may update `last_seen_at`),
-so it is never re-enriched. Changing the filter configuration does not replay
-already-seen postings, filtered or otherwise. Baseline seeding
+so it is never re-enriched. Changing the filter configuration (including a hot
+reload) does not replay already-seen postings, filtered or otherwise. Baseline seeding
 (`polling.backfill_emit:false`) is unchanged: it never enriches, evaluates the
 filter, or emits. An allowed, non-excluded posting keeps today's event bytes,
 state, notification, and delivery behavior unchanged.
@@ -659,9 +686,9 @@ timeout 30s; alert failures log `alert_failed` with `kind`, `source`, and
 Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `info|warn|error`, `event`, `message`, plus scalar context. Info events:
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
-`event_filtered`, `hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
+`event_filtered`, `filter_reloaded`, `hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
 `outbox_resumed`, `run_done`. Warning/error events:
-`anomaly`, `filter_empty`, `invalid_item`, `detail_failed`, `hook_failed`,
+`anomaly`, `filter_empty`, `filter_reload_failed`, `invalid_item`, `detail_failed`, `hook_failed`,
 `nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
  `delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
  `notify_failed`, `notify_dropped`, `audit_cleanup_failed`,
@@ -669,7 +696,10 @@ Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `event_filtered` carries exactly `posting_id`, `source`, and `discovery`; it must
 never include posting description text, matched text, or filter tokens.
 `filter_empty` is logged at warn when an explicit filter has no conditions and
-therefore matches every posting.
+therefore matches every posting (at startup or after a reload). `filter_reloaded`
+is logged at info with no additional fields after a valid filter file reload.
+`filter_reload_failed` is logged at warn with `error` text that must never
+include filter tokens; the previous matcher stays active.
 Delivery/detail/alert/file failure logs include `error` text; hook stderr is
 capped and NATS errors redact credentials. Never log description text,
 credentials, or full page bodies.
@@ -819,7 +849,7 @@ degradation overrides success.
 
 ## Package interfaces
 
-- `internal/config`: `Config`, `SourceConfig`, `FilterConfig`, `FilterCondition`, `Load(path) (Config, error)`, defaults and validation.
+- `internal/config`: `Config`, `SourceConfig`, `FilterConfig`, `FilterCondition`, `Load(path) (Config, error)`, `LoadFilterFile(path) (FilterConfig, error)`, defaults and validation.
 - `internal/filter`: `Matcher`, `New(config.FilterConfig)`, `(*Matcher).Matches(event.Posting) bool`.
 - `internal/source`: `PostingID`, `SplitID`, `HTTPSettings`, `Item`, `Anomaly`, `Result`, `Provider`.
 - `internal/registry`: `Build(cfg) (map[string]source.Provider, error)`.

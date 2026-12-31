@@ -119,14 +119,16 @@ type HealthConfig struct {
 // Config is the daemon configuration loaded from strict YAML or JSON. Unknown
 // fields are rejected.
 type Config struct {
-	Paths         PathsConfig         `json:"paths"`
-	Polling       PollingConfig       `json:"polling"`
-	HTTP          HTTPConfig          `json:"http"`
-	Delivery      DeliveryConfig      `json:"delivery"`
-	Notifications NotificationsConfig `json:"notifications"`
-	Health        HealthConfig        `json:"health"`
-	Filter        FilterConfig        `json:"filter"`
-	Sources       []SourceConfig      `json:"sources"`
+	Paths            PathsConfig         `json:"paths"`
+	Polling          PollingConfig       `json:"polling"`
+	HTTP             HTTPConfig          `json:"http"`
+	Delivery         DeliveryConfig      `json:"delivery"`
+	Notifications    NotificationsConfig `json:"notifications"`
+	Health           HealthConfig        `json:"health"`
+	Filter           FilterConfig        `json:"filter"`
+	FilterFile       string              `json:"filter_file"`
+	Sources          []SourceConfig      `json:"sources"`
+	filterFileLoaded bool
 }
 
 // Load reads a strict YAML or JSON config file, applies JOBS_COLLECTOR_*
@@ -160,10 +162,37 @@ func Load(path string) (Config, error) {
 		return cfg, err
 	}
 	cfg.applyDefaults()
+	if err := cfg.hydrateFilterFile(); err != nil {
+		return cfg, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// hydrateFilterFile loads a configured standalone filter file once so startup
+// validates the same schema and conditions as an inline filter block.
+func (cfg *Config) hydrateFilterFile() error {
+	if cfg.FilterFile == "" {
+		return nil
+	}
+	if strings.TrimSpace(cfg.FilterFile) == "" {
+		return errors.New("config: filter_file must be a non-empty path")
+	}
+	if cfg.filterFileLoaded {
+		return nil
+	}
+	if cfg.Filter.configured() {
+		return errors.New("config: filter and filter_file are mutually exclusive")
+	}
+	loaded, err := LoadFilterFile(cfg.FilterFile)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	cfg.Filter = loaded
+	cfg.filterFileLoaded = true
+	return nil
 }
 
 func decodeStrictJSON(r io.Reader, out any) error {
@@ -322,6 +351,12 @@ func (cfg Config) Validate() error {
 		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 			return errors.New("config: health.addr must be a TCP host:port address")
 		}
+	}
+	if cfg.FilterFile != "" && strings.TrimSpace(cfg.FilterFile) == "" {
+		return errors.New("config: filter_file must be a non-empty path")
+	}
+	if cfg.FilterFile != "" && !cfg.filterFileLoaded && cfg.Filter.configured() {
+		return errors.New("config: filter and filter_file are mutually exclusive")
 	}
 	if err := cfg.Filter.validate(); err != nil {
 		return err
