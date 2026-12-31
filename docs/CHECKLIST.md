@@ -69,7 +69,7 @@
   text/secrets; writes confined to `state_dir` and `inbox_dir`.
 - [x] Malformed adapter config CLI check leaves no state/inbox dirs; v1 state CLI
   check exits 1 with unchanged bytes; operability audit passes.
-- [x] Config environment overrides verified: `JOBS_INGRESS_<UPPER_JSON_KEY>`
+- [x] Config environment overrides verified: `JOBS_COLLECTOR_<UPPER_JSON_KEY>`
   applies after JSON decode and before defaults/validation; strings, base-10
   integers, booleans, JSON list values (including `null` clearing), and `_FILE`
   companions override file values; empty `_FILE` paths, unreadable files, and

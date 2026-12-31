@@ -106,10 +106,10 @@ Decisions to make in the config:
   config has no side effects.
 
 Secrets and overrides: any top-level key can be set via
-`JOBS_INGRESS_<UPPER_JSON_KEY>` (e.g. `JOBS_INGRESS_NATS_URL`,
-`JOBS_INGRESS_NOTIFICATIONS` as a JSON array). To keep secrets out of the
-environment, set the `_FILE` companion (e.g. `JOBS_INGRESS_NATS_URL_FILE`,
-`JOBS_INGRESS_NOTIFICATIONS_FILE`) pointing to a file readable by the service
+`JOBS_COLLECTOR_<UPPER_JSON_KEY>` (e.g. `JOBS_COLLECTOR_NATS_URL`,
+`JOBS_COLLECTOR_NOTIFICATIONS` as a JSON array). To keep secrets out of the
+environment, set the `_FILE` companion (e.g. `JOBS_COLLECTOR_NATS_URL_FILE`,
+`JOBS_COLLECTOR_NOTIFICATIONS_FILE`) pointing to a file readable by the service
 user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The JSON
 config file is always required.
 
@@ -172,7 +172,7 @@ Notes:
 
 - `SIGTERM` finishes the current atomic step, saves state, and exits `0`, so
   normal restarts do not lose in-flight work.
-- `EnvironmentFile` is optional (`-` prefix) and holds `JOBS_INGRESS_*`
+- `EnvironmentFile` is optional (`-` prefix) and holds `JOBS_COLLECTOR_*`
   overrides. Keep it mode `0600`, owner `root`, or prefer `_FILE` secret paths.
 - `ProtectSystem=strict` + `ReadWritePaths` confines the daemon to
   `state_dir`/`inbox_dir`. If `hook_cmd` or `alert_cmd` needs to write

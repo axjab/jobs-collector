@@ -80,7 +80,7 @@ type Config struct {
 	Sources                      []SourceConfig       `json:"sources"`
 }
 
-// Load reads a JSON config file, applies JOBS_INGRESS_* environment overrides,
+// Load reads a JSON config file, applies JOBS_COLLECTOR_* environment overrides,
 // applies defaults, and validates the resulting config.
 func Load(path string) (Config, error) {
 	var cfg Config

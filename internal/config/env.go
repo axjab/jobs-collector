@@ -10,17 +10,17 @@ import (
 
 // envPrefix is the prefix for environment variables that override JSON config
 // fields. Each top-level Config field is named by its JSON key upper-cased:
-// state_dir -> JOBS_INGRESS_STATE_DIR, nats_url -> JOBS_INGRESS_NATS_URL.
+// state_dir -> JOBS_COLLECTOR_STATE_DIR, nats_url -> JOBS_COLLECTOR_NATS_URL.
 // A variable's value may instead be read from a file named by its _FILE
-// companion, e.g. JOBS_INGRESS_NATS_URL_FILE.
-const envPrefix = "JOBS_INGRESS_"
+// companion, e.g. JOBS_COLLECTOR_NATS_URL_FILE.
+const envPrefix = "JOBS_COLLECTOR_"
 
 type envValue struct {
 	name string
 	raw  string
 }
 
-// applyEnvOverrides applies JOBS_INGRESS_<JSON_KEY> variables over the decoded
+// applyEnvOverrides applies JOBS_COLLECTOR_<JSON_KEY> variables over the decoded
 // config. Defaults and validation run afterwards, so environment values obey
 // the same rules as values from the JSON file.
 func applyEnvOverrides(cfg *Config) error {

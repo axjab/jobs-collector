@@ -20,7 +20,7 @@
 
 ## i005 — Config environment overrides (completed)
 
-- Add `JOBS_INGRESS_<UPPER_JSON_KEY>` overrides for every top-level config key,
+- Add `JOBS_COLLECTOR_<UPPER_JSON_KEY>` overrides for every top-level config key,
   applied after JSON decoding and before defaults/validation.
 - Support `_FILE` companions for secret-bearing values, strict parsing, trailing
   CR/LF trimming, empty-path rejection, and `VAR`/`VAR_FILE` conflict errors.

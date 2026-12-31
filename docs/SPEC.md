@@ -112,7 +112,7 @@ jobs-ingress --config <path> [--once] [--full]
   NATS stream incompatibility); 2 usage error.
 - Single instance: non-blocking `flock` on `{state_dir}/lock`.
 
-## Config (JSON with `JOBS_INGRESS_*` env overrides, unknown fields rejected)
+## Config (JSON with `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
 
 ```json
 {
@@ -187,10 +187,10 @@ disables notifications; omitting the field enables the default ntfy channel.
 
 After JSON decoding and before defaults and validation, `config.Load` applies
 environment overrides for any top-level config key whose variable
-`JOBS_INGRESS_<UPPER_JSON_KEY>` is present (for example `state_dir` →
-`JOBS_INGRESS_STATE_DIR`, `nats_url` → `JOBS_INGRESS_NATS_URL`, `health_addr` →
-`JOBS_INGRESS_HEALTH_ADDR`). Strings are taken verbatim (an empty
-`JOBS_INGRESS_HEALTH_ADDR` disables `/health`); integers must be base-10;
+`JOBS_COLLECTOR_<UPPER_JSON_KEY>` is present (for example `state_dir` →
+`JOBS_COLLECTOR_STATE_DIR`, `nats_url` → `JOBS_COLLECTOR_NATS_URL`, `health_addr` →
+`JOBS_COLLECTOR_HEALTH_ADDR`). Strings are taken verbatim (an empty
+`JOBS_COLLECTOR_HEALTH_ADDR` disables `/health`); integers must be base-10;
 booleans use Go `strconv.ParseBool` syntax; list fields (`hook_cmd`,
 `alert_cmd`, `notifications`, `sources`) accept JSON arrays, and JSON `null`
 clears the list (same as in the config file). Environment
@@ -198,18 +198,18 @@ values take precedence over the JSON file; defaults and all validation rules
 apply unchanged. Values that break a config rule fail with that rule's usual
 config-key message, while unparseable environment values, unreadable `_FILE`
 paths and `VAR`/`VAR_FILE` conflicts fail config load naming the variable.
-Unknown `JOBS_INGRESS_*` variables are ignored. The config file is still
+Unknown `JOBS_COLLECTOR_*` variables are ignored. The config file is still
 required.
 
-Each `JOBS_INGRESS_<UPPER_JSON_KEY>` value may instead be supplied from a file
-whose path is in `JOBS_INGRESS_<UPPER_JSON_KEY>_FILE` (for example
-`JOBS_INGRESS_NATS_URL_FILE`, or `JOBS_INGRESS_NOTIFICATIONS_FILE` holding the
+Each `JOBS_COLLECTOR_<UPPER_JSON_KEY>` value may instead be supplied from a file
+whose path is in `JOBS_COLLECTOR_<UPPER_JSON_KEY>_FILE` (for example
+`JOBS_COLLECTOR_NATS_URL_FILE`, or `JOBS_COLLECTOR_NOTIFICATIONS_FILE` holding the
 JSON array containing a secret notification URL). File contents are used as the
 value with trailing CR/LF bytes removed; an empty `_FILE` path is rejected and
 read failures fail config load naming the `_FILE` variable. Setting both the
 direct variable and its `_FILE` companion is an error. Note that
-`JOBS_INGRESS_NATS_CREDS_FILE` directly overrides `nats_creds_file`, so its
-file-backed companion is `JOBS_INGRESS_NATS_CREDS_FILE_FILE`.
+`JOBS_COLLECTOR_NATS_CREDS_FILE` directly overrides `nats_creds_file`, so its
+file-backed companion is `JOBS_COLLECTOR_NATS_CREDS_FILE_FILE`.
 
 ## Source configuration and adapter contract
 

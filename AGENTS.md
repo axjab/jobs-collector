@@ -44,7 +44,7 @@ explicit and never part of `just check`.
   `just notify-test`.
 - `internal/config/` — strict JSON config loading/validation (`sources`,
   delivery, hook, NATS, notifications and retention settings) plus
-  `JOBS_INGRESS_*` env overrides.
+  `JOBS_COLLECTOR_*` env overrides.
 - `internal/source/` — source identity (`PostingID`, `SplitID`), `HTTPSettings`
   and the `Provider` adapter contract.
 - `internal/registry/` — explicit source-type switch constructing providers.
