@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"jobsingress/internal/source"
+	"jobscollector/internal/source"
 )
 
 func providerSettings() source.HTTPSettings {

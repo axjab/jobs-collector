@@ -1,7 +1,7 @@
-# jobs-ingress: watch configured job sources, dedup per source, and deliver posting events atomically
+# jobs-collector: watch configured job sources, dedup per source, and deliver posting events atomically
 #
 #   help                          show this list
-#   build                         build bin/jobs-ingress
+#   build                         build bin/jobs-collector
 #   test [pkgs...]                run Go tests (default: ./...)
 #   check                         verify interface, docs, scripts, gofmt, build, vet and tests
 #   run [loop|once|full] CONFIG   run the daemon loop, one cycle, or forced full cycle
@@ -17,10 +17,10 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 help:
     @just --justfile {{ quote(justfile()) }} --list --unsorted --no-aliases
 
-# Build bin/jobs-ingress
+# Build bin/jobs-collector
 build:
     @mkdir -p bin
-    @go build -o bin/jobs-ingress ./cmd/jobs-ingress
+    @go build -o bin/jobs-collector ./cmd/jobs-collector
 
 # Run Go tests (default ./...)
 [positional-arguments]
@@ -42,7 +42,7 @@ run *args: build
 [no-exit-message]
 [positional-arguments]
 notify-test *args:
-    @go run ./cmd/jobs-ingress-notify "$@"
+    @go run ./cmd/jobs-collector-notify "$@"
 
 # Remove build artifacts
 clean:

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"jobsingress/internal/source"
+	"jobscollector/internal/source"
 )
 
 const (

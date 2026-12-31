@@ -1,4 +1,4 @@
-# TASKS — jobs-ingress
+# TASKS — jobs-collector
 
 ## i006 — Scotiabank adapter (completed)
 
@@ -71,7 +71,7 @@
 
 ## i002 — Multi-provider refactor (completed)
 
-- Rename module/binary/commands to `jobsingress` / `jobs-ingress`; preserve CLI
+- Rename module/binary/commands to `jobscollector` / `jobs-collector`; preserve CLI
   flags and exit codes.
 - Add `internal/source` identity (`PostingID`, `SplitID`), `HTTPSettings`, and
   the `Provider` adapter contract; add `internal/registry.Build` with one
@@ -83,7 +83,7 @@
 - Write v2 state (`discovery`, `posting_id`, `meta.providers`), reject v1 with
   `unsupported state version 1`, validate source-qualified IDs on load.
 - Update event golden contract (`posting.id`, `source:"rbc"`), example config
-  `/var/lib/jobs-ingress`, docs, and tests including multi-source proof and
+  `/var/lib/jobs-collector`, docs, and tests including multi-source proof and
   malformed-config/v1 CLI checks.
 - Add opt-in `/health` endpoint (`health_addr`, JSON lifecycle statuses, logs,
   tests) and keep the config/docs contract current.

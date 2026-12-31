@@ -16,14 +16,14 @@ import (
 	"sync"
 	"time"
 
-	"jobsingress/internal/config"
-	"jobsingress/internal/deliver"
-	"jobsingress/internal/event"
-	"jobsingress/internal/natsdeliver"
-	"jobsingress/internal/notify"
-	"jobsingress/internal/registry"
-	"jobsingress/internal/source"
-	"jobsingress/internal/state"
+	"jobscollector/internal/config"
+	"jobscollector/internal/deliver"
+	"jobscollector/internal/event"
+	"jobscollector/internal/natsdeliver"
+	"jobscollector/internal/notify"
+	"jobscollector/internal/registry"
+	"jobscollector/internal/source"
+	"jobscollector/internal/state"
 )
 
 const (
@@ -132,7 +132,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 			r.natsBroken = true
 			fields := map[string]any{"error": safeError(err)}
 			r.log("error", "nats_unavailable", "NATS connection unavailable; events will be queued", fields)
-			r.notifySignificant("nats_unavailable", "jobs-ingress NATS unavailable", "error", fields)
+			r.notifySignificant("nats_unavailable", "jobs-collector NATS unavailable", "error", fields)
 		}
 	}
 	r.refreshHealth()

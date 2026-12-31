@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"jobsingress/internal/config"
+	"jobscollector/internal/config"
 )
 
 func baseConfig(sources ...config.SourceConfig) config.Config {
 	return config.Config{
-		StateDir:                  "/tmp/jobs-ingress-state",
-		InboxDir:                  "/tmp/jobs-ingress-inbox",
+		StateDir:                  "/tmp/jobs-collector-state",
+		InboxDir:                  "/tmp/jobs-collector-inbox",
 		UserAgent:                 "TestAgent/1.0",
 		FastIntervalSeconds:       45,
 		FullIntervalSeconds:       3600,

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"jobsingress/internal/config"
-	"jobsingress/internal/deliver"
-	"jobsingress/internal/source"
-	"jobsingress/internal/state"
+	"jobscollector/internal/config"
+	"jobscollector/internal/deliver"
+	"jobscollector/internal/source"
+	"jobscollector/internal/state"
 )
 
 func backoffForAttempts(attempts int) time.Duration {
@@ -130,7 +130,7 @@ func (r *runner) attemptDelivery(ctx context.Context, eventID string) error {
 			"sink":       p.Sink,
 			"error":      safeError(err),
 		}
-		r.notifySignificant("event_file_missing", "jobs-ingress event payload unavailable", "error", fields)
+		r.notifySignificant("event_file_missing", "jobs-collector event payload unavailable", "error", fields)
 		return r.st.Save()
 	}
 
@@ -204,7 +204,7 @@ func (r *runner) failSinkMismatch(eventID string, p state.PendingDelivery) error
 		fields["source"] = src
 	}
 	r.log("error", "delivery_sink_mismatch", "pending delivery sink does not match configured delivery mode; dropping", fields)
-	r.notifySignificant("delivery_sink_mismatch", "jobs-ingress delivery sink mismatch", "error", fields)
+	r.notifySignificant("delivery_sink_mismatch", "jobs-collector delivery sink mismatch", "error", fields)
 	return nil
 }
 
@@ -247,14 +247,14 @@ func (r *runner) deliver(ctx context.Context, eventID string, p state.PendingDel
 			r.natsBroken = true
 			if !wasBroken {
 				r.log("error", "nats_unavailable", "NATS publish unavailable; events will be queued", map[string]any{"error": safeError(err)})
-				r.notifySignificant("nats_unavailable", "jobs-ingress NATS unavailable", "error", map[string]any{"error": safeError(err), "source": src})
+				r.notifySignificant("nats_unavailable", "jobs-collector NATS unavailable", "error", map[string]any{"error": safeError(err), "source": src})
 			}
 			return err
 		}
 		r.natsBroken = false
 		if wasBroken {
 			r.log("info", "nats_connected", "NATS connection restored", nil)
-			r.notifySignificant("nats_connected", "jobs-ingress NATS connected", "info", map[string]any{"source": src})
+			r.notifySignificant("nats_connected", "jobs-collector NATS connected", "info", map[string]any{"source": src})
 		}
 		return nil
 	default:
@@ -289,7 +289,7 @@ func (r *runner) expireDelivery(eventID string, p state.PendingDelivery, lastErr
 		fields["source"] = src
 	}
 	r.log("error", "delivery_expired", "event delivery deadline exceeded", fields)
-	r.notifySignificant("delivery_expired", "jobs-ingress delivery expired", "error", fields)
+	r.notifySignificant("delivery_expired", "jobs-collector delivery expired", "error", fields)
 	return nil
 }
 
@@ -377,7 +377,7 @@ func (r *runner) noteOutboxBlocked() {
 			"pending_bytes":  bytes,
 		}
 		r.log("warn", "outbox_full", "delivery outbox full; pausing new discovery", fields)
-		r.notifySignificant("outbox_full", "jobs-ingress delivery outbox full", "warn", fields)
+		r.notifySignificant("outbox_full", "jobs-collector delivery outbox full", "warn", fields)
 	}
 	r.refreshHealth()
 }

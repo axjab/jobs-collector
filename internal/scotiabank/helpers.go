@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"jobsingress/internal/event"
-	"jobsingress/internal/source"
+	"jobscollector/internal/event"
+	"jobscollector/internal/source"
 )
 
 func canonicalJobURL(base *url.URL, rawLink string) (externalID, absoluteURL string, ok bool) {

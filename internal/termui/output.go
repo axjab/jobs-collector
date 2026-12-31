@@ -197,5 +197,5 @@ func (o *Output) writeFallbackWarningLocked(err error) {
 	if err != nil {
 		reason = err.Error()
 	}
-	_, _ = fmt.Fprintf(o.w, "jobs-ingress: terminal UI unavailable: %s; using plain output\n", sanitizeControls(reason))
+	_, _ = fmt.Fprintf(o.w, "jobs-collector: terminal UI unavailable: %s; using plain output\n", sanitizeControls(reason))
 }

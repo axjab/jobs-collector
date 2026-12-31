@@ -1,9 +1,9 @@
-# CHECKLIST — jobs-ingress
+# CHECKLIST — jobs-collector
 
 - [x] `just check` (`go build ./...`, `go vet ./...`, `go test ./...`) passes
   with fixtures/httptest only (no live network in tests); `just build` produces
-  `bin/jobs-ingress`.
-- [x] CLI `jobs-ingress --config <path> [--once] [--full]` exits 0/1/2 with the
+  `bin/jobs-collector`.
+- [x] CLI `jobs-collector --config <path> [--once] [--full]` exits 0/1/2 with the
   pinned semantics; no-argument usage exits 2.
 - [x] Human-readable TTY logs verified: interactive `stderr` renders inline
   human lines (`NO_COLOR` disables styling; empty/`dumb` `TERM` and renderer
@@ -81,7 +81,8 @@
   shared JSON schema with unknown-field rejection; `.json` remains supported;
   unsupported or uppercase suffixes are rejected by `config.Load`.
 - [x] Docs (`SPEC.md`, `AGENTS.md`, `README.md`, `TASKS.md`) updated; example
-  config targets `/var/lib/jobs-ingress` and validates through `registry.Build`.
+  config targets `/home/forge/src/jobs-collector/tmp` and validates through
+  `registry.Build`.
 - [x] Scotiabank adapter verified: strict `base_url`; bounded one-page search
   fast discovery (`table#searchresults`, desktop/mobile duplicate suppression,
   `jobDate`/`jobLocation`, invalid rows counted, `search_failed`/`invalid_item`);

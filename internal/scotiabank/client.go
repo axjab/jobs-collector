@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"jobsingress/internal/source"
+	"jobscollector/internal/source"
 )
 
 const (

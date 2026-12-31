@@ -1,4 +1,4 @@
-# jobs-ingress installation playbook
+# jobs-collector installation playbook
 
 Scope: install the daemon from source on a Linux host with systemd. The repo has
 no installer or systemd unit yet (`deploy/` is empty; installation on other hosts
@@ -27,49 +27,49 @@ populated module cache.
 ## 2. Build and verify on the build host
 
 ```sh
-cd /path/to/jobs-ingress
+cd /path/to/jobs-collector
 just check        # justfile interface, docs, shell scripts, gofmt, build, vet, offline tests
-just build        # produces bin/jobs-ingress
-test -x bin/jobs-ingress
+just build        # produces bin/jobs-collector
+test -x bin/jobs-collector
 ```
 
 `just check` makes zero live network calls. If `just` is unavailable:
 
 ```sh
-gofmt -l . && go vet ./... && go test ./... && go build -o bin/jobs-ingress ./cmd/jobs-ingress
+gofmt -l . && go vet ./... && go test ./... && go build -o bin/jobs-collector ./cmd/jobs-collector
 ```
 
-The binary is the deliverable; `cmd/jobs-ingress-notify` is only for
+The binary is the deliverable; `cmd/jobs-collector-notify` is only for
 `just notify-test` and does not need to be installed.
 
 ## 3. Create service account and directories
 
 ```sh
-sudo useradd --system --home-dir /var/lib/jobs-ingress --shell /usr/sbin/nologin jobs-ingress
-sudo install -d -m 0750 -o jobs-ingress -g jobs-ingress /var/lib/jobs-ingress
-sudo install -d -m 0750 -o jobs-ingress -g jobs-ingress /var/lib/jobs-ingress/inbox
-sudo install -d -m 0750 -o root -g jobs-ingress /etc/jobs-ingress
+sudo useradd --system --home-dir /var/lib/jobs-collector --shell /usr/sbin/nologin jobs-collector
+sudo install -d -m 0750 -o jobs-collector -g jobs-collector /var/lib/jobs-collector
+sudo install -d -m 0750 -o jobs-collector -g jobs-collector /var/lib/jobs-collector/inbox
+sudo install -d -m 0750 -o root -g jobs-collector /etc/jobs-collector
 ```
 
 The daemon creates `state_dir` and `inbox_dir` itself (mode `0750`), but their
 parent must be writable by the service user. It writes only inside those two
 paths (plus `lock` and `state.json` in `state_dir`); hook commands it invokes
-inherit its privileges. `/etc/jobs-ingress` must be readable by the service
+inherit its privileges. `/etc/jobs-collector` must be readable by the service
 user.
 
 ## 4. Install the binary
 
 ```sh
-sudo install -m 0755 -o root -g root bin/jobs-ingress /usr/local/bin/jobs-ingress
+sudo install -m 0755 -o root -g root bin/jobs-collector /usr/local/bin/jobs-collector
 ```
 
 ## 5. Configure
 
 ```sh
-sudo cp config.example.yaml /etc/jobs-ingress/config.yaml
-sudo chown root:jobs-ingress /etc/jobs-ingress/config.yaml
-sudo chmod 0640 /etc/jobs-ingress/config.yaml
-sudoedit /etc/jobs-ingress/config.yaml
+sudo cp config.example.yaml /etc/jobs-collector/config.yaml
+sudo chown root:jobs-collector /etc/jobs-collector/config.yaml
+sudo chmod 0640 /etc/jobs-collector/config.yaml
+sudoedit /etc/jobs-collector/config.yaml
 ```
 
 YAML (`.yaml` or `.yml`) is the canonical config format; `.json` remains
@@ -88,10 +88,10 @@ Decisions to make in the config:
     must be empty. The daemon creates the stream on first publish if missing
     (file storage, 1 replica, subjects `<prefix>.>`); an existing stream with a
     different subject filter is a fatal incompatibility. If using credentials,
-    set `nats_creds_file` to a path readable by `jobs-ingress`
-    (mode `0600`, owner `jobs-ingress`).
-- **Directories:** keep `state_dir: "/var/lib/jobs-ingress"` and
-  `inbox_dir: "/var/lib/jobs-ingress/inbox"` for the system install.
+    set `nats_creds_file` to a path readable by `jobs-collector`
+    (mode `0600`, owner `jobs-collector`).
+- **Directories:** set `state_dir: "/var/lib/jobs-collector"` and
+  `inbox_dir: "/var/lib/jobs-collector/inbox"` for the system install.
 - **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
   and `keywords`/`selected_fields` are adapter options.
 - **Notifications:** the example sends to the public ntfy topic
@@ -123,49 +123,49 @@ systemd unit is active: the daemon holds an exclusive non-blocking `flock` on
 `{state_dir}/lock`, and a second instance exits `1` with `state: lock held`.
 
 ```sh
-sudo -u jobs-ingress /usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.yaml --once --full
+sudo -u jobs-collector /usr/local/bin/jobs-collector --config /etc/jobs-collector/config.yaml --once --full
 echo $?    # 0 = cycle completed; 1 = fatal (config/state/I/O/lock/NATS incompatibility/health bind); 2 = usage
-sudo -u jobs-ingress test -d /var/lib/jobs-ingress/inbox && echo inbox-ok
+sudo -u jobs-collector test -d /var/lib/jobs-collector/inbox && echo inbox-ok
 ```
 
 This performs a real network pass against configured sources. Expect exit `0`
 even when individual items or deliveries fail (retried or expired per the
 delivery deadline); only fatal errors return `1`. For a no-network check of the
-binary interface, `jobs-ingress` with no arguments must exit `2`.
+binary interface, `jobs-collector` with no arguments must exit `2`.
 
 Optional live notification test (sends a real message; not part of `just check`):
 
 ```sh
-just notify-test /etc/jobs-ingress/config.yaml --list
-just notify-test /etc/jobs-ingress/config.yaml --type anomaly
+just notify-test /etc/jobs-collector/config.yaml --list
+just notify-test /etc/jobs-collector/config.yaml --type anomaly
 ```
 
 ## 7. Create the systemd unit **[admin-created]**
 
-`/etc/systemd/system/jobs-ingress.service`:
+`/etc/systemd/system/jobs-collector.service`:
 
 ```ini
 [Unit]
-Description=jobs-ingress job posting watcher
+Description=jobs-collector job posting watcher
 Wants=network-online.target
 After=network-online.target
 # Add after nats.service if using NATS mode with a local broker.
 
 [Service]
 Type=simple
-User=jobs-ingress
-Group=jobs-ingress
-ExecStart=/usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.yaml
+User=jobs-collector
+Group=jobs-collector
+ExecStart=/usr/local/bin/jobs-collector --config /etc/jobs-collector/config.yaml
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM
 TimeoutStopSec=30
-EnvironmentFile=-/etc/jobs-ingress/env
+EnvironmentFile=-/etc/jobs-collector/env
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/jobs-ingress
+ReadWritePaths=/var/lib/jobs-collector
 
 [Install]
 WantedBy=multi-user.target
@@ -188,15 +188,15 @@ Notes:
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable --now jobs-ingress.service
-sudo systemctl status jobs-ingress.service
+sudo systemctl enable --now jobs-collector.service
+sudo systemctl status jobs-collector.service
 ```
 
 The process is non-TTY under journald, so stderr is the canonical JSON log
 stream:
 
 ```sh
-journalctl -u jobs-ingress -o cat | tail -20 | jq .
+journalctl -u jobs-collector -o cat | tail -20 | jq .
 ```
 
 Expected on startup: `run_start`, `health_listening` (if `health_addr` set),
@@ -218,8 +218,8 @@ for `outbox_full` or `nats_unavailable`). In NATS mode
 Verify emergency stop/start once:
 
 ```sh
-sudo systemctl restart jobs-ingress.service
-journalctl -u jobs-ingress -n 5 --no-pager
+sudo systemctl restart jobs-collector.service
+journalctl -u jobs-collector -n 5 --no-pager
 ```
 
 ## 9. Optional NATS setup
@@ -252,10 +252,10 @@ Only needed for `delivery_mode: "nats"`:
 # On the build host
 just check && just build
 # Backup state first
-sudo systemctl stop jobs-ingress
-sudo cp -a /var/lib/jobs-ingress /var/backups/jobs-ingress-$(date +%F)
-sudo install -m 0755 -o root -g root bin/jobs-ingress /usr/local/bin/jobs-ingress
-sudo systemctl start jobs-ingress
+sudo systemctl stop jobs-collector
+sudo cp -a /var/lib/jobs-collector /var/backups/jobs-collector-$(date +%F)
+sudo install -m 0755 -o root -g root bin/jobs-collector /usr/local/bin/jobs-collector
+sudo systemctl start jobs-collector
 curl -fsS http://127.0.0.1:8080/health
 ```
 
@@ -267,14 +267,14 @@ never run a manual `--once` while the service is running.
 ## 11. Uninstall
 
 ```sh
-sudo systemctl disable --now jobs-ingress.service
-sudo rm /etc/systemd/system/jobs-ingress.service
+sudo systemctl disable --now jobs-collector.service
+sudo rm /etc/systemd/system/jobs-collector.service
 sudo systemctl daemon-reload
-sudo rm /usr/local/bin/jobs-ingress
-sudo rm -r /etc/jobs-ingress
+sudo rm /usr/local/bin/jobs-collector
+sudo rm -r /etc/jobs-collector
 # Back up first if you may reinstall; this deletes dedup state and spooled events
-sudo rm -r /var/lib/jobs-ingress
-sudo userdel jobs-ingress
+sudo rm -r /var/lib/jobs-collector
+sudo userdel jobs-collector
 ```
 
 ## Troubleshooting

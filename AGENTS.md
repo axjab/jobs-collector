@@ -1,4 +1,4 @@
-# AGENTS.md — jobs-ingress
+# AGENTS.md — jobs-collector
 
 Repository purpose: provider-neutral Go daemon that watches configured job
 sources through adapters, dedups postings by source-qualified identity
@@ -18,7 +18,7 @@ toolchain and daemon binary; use it as the entrypoint.
 
 ```sh
 just check                  # interface/docs checks, gofmt, go build, go vet, go test
-just build                  # bin/jobs-ingress
+just build                  # bin/jobs-collector
 just test                   # go test ./... (or: just test ./internal/scotiabank -v)
 just run <config>           # foreground loop
 just run once <config>      # one cycle
@@ -39,8 +39,8 @@ explicit and never part of `just check`.
   Chrome/Chromium and ffmpeg).
 - `docs/` — specification (`SPEC.md`), task list and checklist, and provider
   investigation notes (`PROVIDER_NOTES.md`).
-- `cmd/jobs-ingress/` — CLI flags, signals, exit codes.
-- `cmd/jobs-ingress-notify/` — real notification test command used by
+- `cmd/jobs-collector/` — CLI flags, signals, exit codes.
+- `cmd/jobs-collector-notify/` — real notification test command used by
   `just notify-test`.
 - `internal/config/` — strict YAML/JSON config loading/validation (`sources`,
   delivery, hook, NATS, notifications and retention settings) plus
@@ -67,7 +67,7 @@ explicit and never part of `just check`.
 - `internal/termui/` — inline terminal log presenter (human-readable TTY
   presentation only; non-TTY output stays JSON).
 - `testdata/` — fixtures only; never add secrets or postings.
-- `deploy/` — future `jobs-ingress.service` deploy artifact.
+- `deploy/` — future `jobs-collector.service` deploy artifact.
 
 ## Rules
 

@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"jobsingress/internal/config"
-	"jobsingress/internal/event"
-	"jobsingress/internal/registry"
-	"jobsingress/internal/source"
-	"jobsingress/internal/state"
+	"jobscollector/internal/config"
+	"jobscollector/internal/event"
+	"jobscollector/internal/registry"
+	"jobscollector/internal/source"
+	"jobscollector/internal/state"
 )
 
 type fakeClock struct {
@@ -1277,7 +1277,7 @@ func TestConfigExampleValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config.example.yaml invalid: %v", err)
 	}
-	if cfg.StateDir != "/var/lib/jobs-ingress" || cfg.InboxDir != "/var/lib/jobs-ingress/inbox" ||
+	if cfg.StateDir != "/home/forge/src/jobs-collector/tmp" || cfg.InboxDir != "/home/forge/src/jobs-collector/tmp/inbox" ||
 		cfg.DeliveryMode != "nats" || cfg.NatsURL != "nats://127.0.0.1:4222" || len(cfg.HookCmd) != 0 ||
 		cfg.DeliveryMaxAgeSeconds != 86400 || cfg.OutboxMaxEvents != 1000 ||
 		cfg.OutboxMaxBytes != 67108864 || cfg.EventRetentionSeconds != 604800 {

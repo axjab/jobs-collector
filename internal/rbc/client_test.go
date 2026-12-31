@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"jobsingress/internal/source"
+	"jobscollector/internal/source"
 )
 
 func fixture(t *testing.T, name string) []byte {

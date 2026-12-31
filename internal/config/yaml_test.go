@@ -19,8 +19,8 @@ const validYAMLOptions = `      base_url: "https://jobs.rbc.com"
 // validYAMLConfig mirrors validConfig with comments, block collections and one
 // flow sequence.
 var validYAMLConfig = `# Test configuration in YAML.
-state_dir: /tmp/jobs-ingress-state
-inbox_dir: /tmp/jobs-ingress-inbox
+state_dir: /tmp/jobs-collector-state
+inbox_dir: /tmp/jobs-collector-inbox
 user_agent: "TestAgent/1.0"
 fast_interval_seconds: 45
 full_interval_seconds: 3600
@@ -69,7 +69,7 @@ func TestLoadYAMLValid(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load %s: %v", ext, err)
 			}
-			if cfg.StateDir != "/tmp/jobs-ingress-state" || cfg.InboxDir != "/tmp/jobs-ingress-inbox" ||
+			if cfg.StateDir != "/tmp/jobs-collector-state" || cfg.InboxDir != "/tmp/jobs-collector-inbox" ||
 				cfg.UserAgent != "TestAgent/1.0" || cfg.FastIntervalSeconds != 45 ||
 				cfg.FullIntervalSeconds != 3600 || cfg.RequestTimeoutSeconds != 20 ||
 				cfg.MaxRetries != 3 || cfg.DetailMinIntervalMS != 1000 || cfg.BackfillEmit ||

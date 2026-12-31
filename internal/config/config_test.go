@@ -10,8 +10,8 @@ import (
 const validSource = `{"id": "rbc", "type": "rbc", "options": {"base_url": "https://jobs.rbc.com", "slices": [{"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}, {"name": "keywords-example", "keywords": "analyst"}]}}`
 
 const validConfig = `{
-  "state_dir": "/tmp/jobs-ingress-state",
-  "inbox_dir": "/tmp/jobs-ingress-inbox",
+  "state_dir": "/tmp/jobs-collector-state",
+  "inbox_dir": "/tmp/jobs-collector-inbox",
   "user_agent": "TestAgent/1.0",
   "fast_interval_seconds": 45,
   "full_interval_seconds": 3600,
@@ -59,7 +59,7 @@ func TestLoadValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load valid: %v", err)
 	}
-	if cfg.StateDir != "/tmp/jobs-ingress-state" || cfg.FastIntervalSeconds != 45 ||
+	if cfg.StateDir != "/tmp/jobs-collector-state" || cfg.FastIntervalSeconds != 45 ||
 		len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
@@ -176,7 +176,7 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		edit func(string) string
 	}{
 		{"missing state_dir", func(s string) string {
-			return strings.Replace(s, `"state_dir": "/tmp/jobs-ingress-state",`, `"state_dir": "",`, 1)
+			return strings.Replace(s, `"state_dir": "/tmp/jobs-collector-state",`, `"state_dir": "",`, 1)
 		}},
 		{"fast interval zero", func(s string) string {
 			return strings.Replace(s, `"fast_interval_seconds": 45`, `"fast_interval_seconds": 0`, 1)

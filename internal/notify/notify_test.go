@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"jobsingress/internal/event"
+	"jobscollector/internal/event"
 )
 
 func TestNtfySendRealRequestShape(t *testing.T) {
@@ -31,7 +31,7 @@ func TestNtfySendRealRequestShape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ch := NewNtfy(srv.URL+"/jobs-ingress-test", 2*time.Second)
+	ch := NewNtfy(srv.URL+"/jobs-collector-test", 2*time.Second)
 	msg := Message{
 		Kind:     "event_emitted",
 		Title:    "New job: Director at RBC",
@@ -43,7 +43,7 @@ func TestNtfySendRealRequestShape(t *testing.T) {
 	if err := ch.Send(context.Background(), msg); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	if got.method != http.MethodPost || got.path != "/jobs-ingress-test" {
+	if got.method != http.MethodPost || got.path != "/jobs-collector-test" {
 		t.Fatalf("request = %s %s", got.method, got.path)
 	}
 	if got.headers.Get("Title") != msg.Title ||
@@ -162,7 +162,7 @@ func TestAnomalyMessageAndFields(t *testing.T) {
 		"kind":           "count_mismatch",
 		"ignored":        []string{"x"},
 	})
-	if msg.Kind != "anomaly" || msg.Priority != 4 || msg.Title != "jobs-ingress anomaly [rbc]: count_mismatch" {
+	if msg.Kind != "anomaly" || msg.Priority != 4 || msg.Title != "jobs-collector anomaly [rbc]: count_mismatch" {
 		t.Fatalf("message = %+v", msg)
 	}
 	if !strings.Contains(msg.Body, "widgets_total=2") || !strings.Contains(msg.Body, "sitemap_unique=1") {
@@ -179,7 +179,7 @@ func TestAnomalyDigestMessage(t *testing.T) {
 		Message: "[rbc] unique sitemap reqIds (1) != widgets totalHits (2)",
 		Fields:  map[string]any{"sitemap_unique": 1, "widgets_total": 2},
 	}})
-	if single.Title != "jobs-ingress anomaly [rbc]: count_mismatch" ||
+	if single.Title != "jobs-collector anomaly [rbc]: count_mismatch" ||
 		!strings.Contains(single.Body, "widgets_total=2") {
 		t.Fatalf("single digest = %+v", single)
 	}
@@ -190,7 +190,7 @@ func TestAnomalyDigestMessage(t *testing.T) {
 		{Kind: "widgets_failed", Message: "[rbc] widgets request failed for slice b",
 			Fields: map[string]any{"kind": "widgets_failed", "slice": "b", "source": "rbc"}},
 	})
-	if digest.Title != "jobs-ingress anomaly [rbc]: widgets_failed (2)" ||
+	if digest.Title != "jobs-collector anomaly [rbc]: widgets_failed (2)" ||
 		digest.Priority != 4 || strings.Join(digest.Tags, ",") != "warning" {
 		t.Fatalf("digest metadata = %+v", digest)
 	}
@@ -204,7 +204,7 @@ func TestAnomalyDigestMessage(t *testing.T) {
 		{Kind: "widgets_failed", Message: "[rbc] one"},
 		{Kind: "sitemap_fetch_failed", Message: "[rbc] two"},
 	})
-	if mixed.Title != "jobs-ingress anomaly [rbc]: 2 anomalies" {
+	if mixed.Title != "jobs-collector anomaly [rbc]: 2 anomalies" {
 		t.Fatalf("mixed digest title = %q", mixed.Title)
 	}
 }

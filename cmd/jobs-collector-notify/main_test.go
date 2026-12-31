@@ -36,11 +36,11 @@ func TestRunURLSendsRealisticNotification(t *testing.T) {
 	defer srv.Close()
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--url", srv.URL + "/jobs-ingress-test"}, &stdout, &stderr)
+	code := run([]string{"--url", srv.URL + "/jobs-collector-test"}, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit = %d, stderr=%s", code, stderr.String())
 	}
-	if got.method != http.MethodPost || got.path != "/jobs-ingress-test" {
+	if got.method != http.MethodPost || got.path != "/jobs-collector-test" {
 		t.Fatalf("request = %s %s", got.method, got.path)
 	}
 	if got.title != "New job: Director, Transaction Services at RBC" {
@@ -61,7 +61,7 @@ func TestRunURLSendsRealisticNotification(t *testing.T) {
 			t.Fatalf("body missing %q:\n%s", want, got.body)
 		}
 	}
-	if !strings.Contains(stdout.String(), "sent event_emitted notification to "+srv.URL+"/jobs-ingress-test") {
+	if !strings.Contains(stdout.String(), "sent event_emitted notification to "+srv.URL+"/jobs-collector-test") {
 		t.Fatalf("stdout = %q", stdout.String())
 	}
 }
@@ -115,19 +115,19 @@ func TestRunSelectsAllNotificationTypes(t *testing.T) {
 			[]string{"Detail: complete"}},
 		{"event_emitted-degraded", "event_emitted", "New job: Director, Transaction Services at RBC", "briefcase,warning", "3",
 			[]string{"Detail: unavailable (fallback fields)"}},
-		{"anomaly", "anomaly", "jobs-ingress anomaly [rbc]: count_mismatch", "warning", "4",
+		{"anomaly", "anomaly", "jobs-collector anomaly [rbc]: count_mismatch", "warning", "4",
 			[]string{"[rbc] unique sitemap reqIds (905) != widgets totalHits (973)", "kind=count_mismatch", "source=rbc", "sitemap_unique=905", "widgets_total=973"}},
-		{"nats_unavailable", "nats_unavailable", "jobs-ingress NATS unavailable", "rotating_light", "4",
+		{"nats_unavailable", "nats_unavailable", "jobs-collector NATS unavailable", "rotating_light", "4",
 			[]string{"error=natsdeliver: connect: nats: no servers available for connection"}},
-		{"nats_connected", "nats_connected", "jobs-ingress NATS connected", "information", "3",
+		{"nats_connected", "nats_connected", "jobs-collector NATS connected", "information", "3",
 			[]string{"source=rbc"}},
-		{"outbox_full", "outbox_full", "jobs-ingress delivery outbox full", "warning", "4",
+		{"outbox_full", "outbox_full", "jobs-collector delivery outbox full", "warning", "4",
 			[]string{"pending_bytes=67108864", "pending_events=1000"}},
-		{"delivery_expired", "delivery_expired", "jobs-ingress delivery expired", "rotating_light", "4",
+		{"delivery_expired", "delivery_expired", "jobs-collector delivery expired", "rotating_light", "4",
 			[]string{"attempts=19", "error=delivery deadline exceeded", "event_id=06c407b1-248a-4b34-a01d-81f14f465e3f", "sink=nats"}},
-		{"delivery_sink_mismatch", "delivery_sink_mismatch", "jobs-ingress delivery sink mismatch", "rotating_light", "4",
+		{"delivery_sink_mismatch", "delivery_sink_mismatch", "jobs-collector delivery sink mismatch", "rotating_light", "4",
 			[]string{"configured_sink=nats", "error=pending delivery sink does not match configured delivery mode", "sink=hook"}},
-		{"event_file_missing", "event_file_missing", "jobs-ingress event payload unavailable", "rotating_light", "4",
+		{"event_file_missing", "event_file_missing", "jobs-collector event payload unavailable", "rotating_light", "4",
 			[]string{"error=daemon: pending event payload unavailable", "event_id=06c407b1-248a-4b34-a01d-81f14f465e3f", "sink=nats"}},
 	}
 	for _, tc := range cases {

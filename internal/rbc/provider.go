@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"jobsingress/internal/event"
-	"jobsingress/internal/source"
+	"jobscollector/internal/event"
+	"jobscollector/internal/source"
 )
 
 const maxWidgetsPages = 20

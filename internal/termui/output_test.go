@@ -205,14 +205,14 @@ func TestOutputStoppedProgramFallsBackToPlain(t *testing.T) {
 		out.Close()
 	})
 	raw := buf.String()
-	if got := strings.Count(raw, "jobs-ingress: terminal UI unavailable:"); got != 1 {
+	if got := strings.Count(raw, "jobs-collector: terminal UI unavailable:"); got != 1 {
 		t.Fatalf("fallback warning count = %d, want 1:\n%s", got, raw)
 	}
 	if !strings.Contains(raw, "; using plain output\n") {
 		t.Fatalf("fallback warning missing plain-output suffix:\n%s", raw)
 	}
 	visible := visibleText(raw)
-	warningIdx := strings.Index(visible, "jobs-ingress: terminal UI unavailable:")
+	warningIdx := strings.Index(visible, "jobs-collector: terminal UI unavailable:")
 	firstIdx := strings.Index(visible, fastPassHuman)
 	secondIdx := strings.Index(visible, hookFailedText)
 	if warningIdx < 0 || firstIdx < 0 || secondIdx < 0 {
