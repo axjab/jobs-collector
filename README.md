@@ -95,3 +95,7 @@ provider is explicit and never part of `just check` or unit tests.
 
 Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md` and
 iteration notes in `docs/`.
+
+## Roadmap (later)
+
+- Installation on other hosts.

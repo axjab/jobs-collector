@@ -1,6 +1,6 @@
 # TASKS — jobs-ingress
 
-## i004 — Notification channels / ntfy (current)
+## i004 — Notification channels / ntfy (completed)
 
 - Add configurable notification channel abstraction; implement only ntfy now,
   with explicit extension points for terminal, hook, webhook, SMTP and future
@@ -58,6 +58,10 @@
   malformed-config/v1 CLI checks.
 - Add opt-in `/health` endpoint (`health_addr`, JSON lifecycle statuses, logs,
   tests) and keep the config/docs contract current.
+
+## Roadmap (later)
+
+- Installation on other hosts.
 
 ## i001 — Historical RBC-only draft (superseded)
 
