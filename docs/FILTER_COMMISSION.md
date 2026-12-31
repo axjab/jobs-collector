@@ -54,22 +54,30 @@ Optional top-level `filter`. Omitted = match everything (current behavior).
 
 ```yaml
 filter:
-  any_of:
+  include:
     - field: location
       contains_any: [ottawa, gatineau]
     - field: work_mode
       one_of: [remote]
     - field: title
       contains_any: [analyst]
+  exclude:
+    - field: title
+      contains_any: [manager]
 ```
 
-- `any_of` non-empty; posting matches if **any** condition matches (OR).
+- `include` and `exclude` are optional condition lists. With `include`
+  conditions, a posting matches only if **any** include condition matches (OR);
+  with no `include` conditions every posting is allowed. Any matching `exclude`
+  condition denies the posting (OR within exclusions; deny wins over allow).
+- An explicitly empty filter (`filter: {}` or `filter: null`) is valid, matches
+  every posting, and logs `filter_empty` at warn at daemon startup.
 - Condition forms (YAML mappings):
   - `{field: <text-field>, contains_any: [<non-empty strings>]}`
   - `{field: work_mode, one_of: [<subset of onsite|hybrid|remote>]}`
 - Text fields: `title`, `company`, `description_text`, `location`.
 - Validation (strict YAML decoding like the existing config loader): reject
-  empty `filter`, empty `any_of`, unknown condition keys, unknown `field` names,
+  unknown condition keys, unknown `field` names, both or neither matcher,
   empty token lists, empty tokens, unknown `work_mode` values, and wrong matcher
   for a field. Errors must name `filter`. Keep strict unknown-key rejection and
   the config loader's duplicate-key/trailing-document rules.
@@ -118,7 +126,7 @@ filter:
 Unit tests with fixtures/`httptest` only (zero live network calls):
 
 - Matcher table: case-insensitivity, all location subfields, null fields, OR
-  across `any_of`, work_mode enum/null, description_text explicit match.
+  across `include`, work_mode enum/null, description_text explicit match.
 - Fast and Full paths: unmatched unseen posting recorded `filtered`, no event
   file/state pending/notification/delivery; later pass skips it without
   re-enrichment; matched posting emits/delivers/notifies as before.

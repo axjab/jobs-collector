@@ -161,12 +161,12 @@ notifications:
 health:
   addr: "127.0.0.1:8080"
 filter:
-  any_of:
+  include:
     - field: location
       contains_any: [ottawa, gatineau]
     - field: title
       contains_any: [analyst]
-  exclude_any_of:
+  exclude:
     - field: title
       contains_any: [manager]
 sources:
@@ -208,11 +208,13 @@ enables the default ntfy channel; an explicitly decoded
 `notifications.channels: []` disables notifications.
 
 `filter` is optional; omitting the `filter` key matches every posting and
-preserves current behavior. When present it is a strict mapping with a required
-non-empty `any_of` allowlist and an optional `exclude_any_of` denylist; an
-absent, null, or empty `exclude_any_of` means no exclusions. Each allow or
-exclusion condition is a mapping with
-`field` plus exactly one matcher:
+preserves current behavior. When present it is a strict mapping with an
+optional `include` allowlist and an optional `exclude` denylist; absent, null,
+or empty `include` allows every posting, and absent, null, or empty `exclude`
+means no exclusions. An explicitly supplied empty filter (`filter: {}` or
+`filter: null`) is valid, matches every posting, and logs `filter_empty` at
+warn at daemon startup. Each condition is a mapping with `field` plus exactly
+one matcher:
 
 - Text fields `title`, `company`, `description_text`, and `location` require
   `contains_any`: a non-empty list of non-empty substring tokens (tokens that
@@ -223,13 +225,11 @@ exclusion condition is a mapping with
 
 Unknown keys, unknown fields, both or neither matcher for a condition, empty
 token lists, and unsupported `work_mode` values are rejected with errors naming
-`filter` (`config: filter...`, `config: filter.any_of[i]...`, or
-`config: filter.exclude_any_of[i]...`). An explicitly empty filter (`filter: {}`
-or `filter: null`) and an exclusion-only filter are rejected: a positive
-allowlist stays mandatory so exclusions cannot silently turn into
-allow-everything-then-exclude. A posting matches when **at least one `any_of`
-condition matches and no `exclude_any_of` condition matches** (deny wins over
-allow; conditions within each list are ORed).
+`filter` (`config: filter...`, `config: filter.include[i]...`, or
+`config: filter.exclude[i]...`). With no `include` conditions every posting is
+allowed before `exclude` is checked; otherwise at least one `include` condition
+must match and no `exclude` condition may match (deny wins over allow;
+conditions within each list are ORed).
 
 After file decoding and before defaults and validation, `config.Load` applies
 environment overrides for any leaf config key whose variable
@@ -240,7 +240,7 @@ exception: `JOBS_COLLECTOR_FILTER` holds the complete filter mapping as YAML,
 with JSON accepted because JSON is valid YAML, decoded with the same strict
 schema and validated identically, and `JOBS_COLLECTOR_FILTER_FILE` provides the
 same value from a file. There are no nested filter condition variables such as
-`JOBS_COLLECTOR_FILTER_ANY_OF`). For example
+`JOBS_COLLECTOR_FILTER_INCLUDE`). For example
 `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`, `delivery.nats.url` →
 `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
 `JOBS_COLLECTOR_HEALTH_ADDR`. Strings are taken verbatim (an empty
@@ -475,15 +475,18 @@ evaluated on the final canonical `event.Posting` candidate after the existing
 enrichment attempts: the enriched posting on success, or the provider
 `Posting(item)` fallback when enrichment fails (with `detail_complete:false`).
 Filtering never pre-filters `source.Item`, so detail enrichment still runs for
-unseen postings that will be filtered out.
+unseen postings that will be filtered out. An omitted or explicitly empty
+filter matches every posting; an explicitly empty filter also logs
+`filter_empty` at warn at daemon startup.
 
-Evaluation order is allow matching followed by denial checking:
+Evaluation order is include matching followed by exclusion checking:
 
-- A posting is allowed only when at least one `any_of` condition matches; if no
-  allow condition matches, it is filtered out even when no exclusion matches.
-- Conditions within each list are ORed. Exclusions are checked only after an
-  allow match succeeds; any matching `exclude_any_of` condition wins over the
-  allow match (deny wins over allow).
+- When `include` has conditions, at least one must match or the posting is
+  filtered out even when no exclusion matches; with no `include` conditions
+  every posting is allowed.
+- Conditions within each list are ORed. Exclusion checks apply after include
+  matching; any matching `exclude` condition wins over an allow match (deny wins
+  over allow).
 - Text matching (`contains_any`) is Unicode case-insensitive substring via
   `strings.ToLower` only: no regex, no glob, no accent folding, and accepted
   tokens are not trimmed. `title`, `company`, and `description_text` test that
@@ -492,7 +495,7 @@ Evaluation order is allow matching followed by denial checking:
   and `country` subfield independently with the same substring rule; nil or
   empty locations never match.
 - `work_mode` compares the exact enum text against `one_of`; null never matches
-  either an allow or an exclusion condition. Work mode is never inferred from
+  either an include or an exclude condition. Work mode is never inferred from
   description or location. RBC emits `work_mode:null`, so a `work_mode: remote`
   condition neither allows nor excludes RBC postings; catching RBC remote
   wording requires an explicit `description_text` filter, which is noisy because
@@ -661,13 +664,15 @@ Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
 `event_filtered`, `hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
 `outbox_resumed`, `run_done`. Warning/error events:
-`anomaly`, `invalid_item`, `detail_failed`, `hook_failed`,
+`anomaly`, `filter_empty`, `invalid_item`, `detail_failed`, `hook_failed`,
 `nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
  `delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
  `notify_failed`, `notify_dropped`, `audit_cleanup_failed`,
  `health_server_failed`, `health_shutdown_failed`.
 `event_filtered` carries exactly `posting_id`, `source`, and `discovery`; it must
 never include posting description text, matched text, or filter tokens.
+`filter_empty` is logged at warn when an explicit filter has no conditions and
+therefore matches every posting.
 Delivery/detail/alert/file failure logs include `error` text; hook stderr is
 capped and NATS errors redact credentials. Never log description text,
 credentials, or full page bodies.

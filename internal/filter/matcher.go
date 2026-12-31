@@ -24,27 +24,26 @@ type compiledCondition struct {
 	modes  []string
 }
 
-// Matcher evaluates the configured allowlist and optional deny list against a
-// canonical posting. A nil matcher, or one built from an omitted all-zero
-// config, matches every posting.
+// Matcher evaluates the configured include list and optional exclude list
+// against a canonical posting. A nil matcher, an omitted config, or an empty
+// filter matches every posting. With no include conditions every posting is
+// allowed unless an exclude condition matches.
 type Matcher struct {
 	matchAll bool
-	allow    []compiledCondition
+	include  []compiledCondition
 	exclude  []compiledCondition
 }
 
-// New compiles cfg once. Configured filters require an allow condition to
-// match and no exclusion condition to match; an exclusion-only filter never
-// matches any posting.
+// New compiles cfg once. At least one include condition must match when
+// include conditions are configured, and no exclude condition may match.
 func New(cfg config.FilterConfig) *Matcher {
-	if len(cfg.AnyOf) == 0 && len(cfg.ExcludeAnyOf) == 0 {
+	if len(cfg.Include) == 0 && len(cfg.Exclude) == 0 {
 		return &Matcher{matchAll: true}
 	}
-	m := &Matcher{
-		allow:   compileConditions(cfg.AnyOf),
-		exclude: compileConditions(cfg.ExcludeAnyOf),
+	return &Matcher{
+		include: compileConditions(cfg.Include),
+		exclude: compileConditions(cfg.Exclude),
 	}
-	return m
 }
 
 func compileConditions(conds []config.FilterCondition) []compiledCondition {
@@ -77,21 +76,24 @@ func compileConditions(conds []config.FilterCondition) []compiledCondition {
 	return out
 }
 
-// Matches returns true only when at least one allow condition matches and no
-// exclusion condition matches. Denials win over allows.
+// Matches returns true when include conditions allow the posting (all postings
+// are allowed when no include conditions exist) and no exclude condition
+// matches. Denials win over allows.
 func (m *Matcher) Matches(posting event.Posting) bool {
 	if m == nil || m.matchAll {
 		return true
 	}
-	allowed := false
-	for i := range m.allow {
-		if m.allow[i].matches(posting) {
-			allowed = true
-			break
+	if len(m.include) > 0 {
+		allowed := false
+		for i := range m.include {
+			if m.include[i].matches(posting) {
+				allowed = true
+				break
+			}
 		}
-	}
-	if !allowed {
-		return false
+		if !allowed {
+			return false
+		}
 	}
 	for i := range m.exclude {
 		if m.exclude[i].matches(posting) {

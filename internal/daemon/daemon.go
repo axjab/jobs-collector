@@ -129,6 +129,9 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	r.startNotifications()
 	defer r.stopNotifications()
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
+	if cfg.Filter.ExplicitlyEmpty() {
+		r.log("warn", "filter_empty", "filter configured without conditions; matching every posting", nil)
+	}
 	if r.publisher != nil {
 		if err := r.publisher.Connect(ctx); err != nil {
 			r.natsBroken = true

@@ -31,7 +31,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "omitted exclude preserves allow-only semantics",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
 			},
 			posting: title("Senior Analyst"),
 			want:    true,
@@ -39,7 +39,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "allow miss without exclusion",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
 			},
 			posting: title("Infrastructure Engineer"),
 			want:    false,
@@ -47,7 +47,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "case insensitive unicode lowercase title",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "director")},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "director")},
 			},
 			posting: title("DIRECTOR, Transaction Services"),
 			want:    true,
@@ -55,7 +55,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "company field",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldCompany, "rbc")},
+				Include: []config.FilterCondition{cond(config.FilterFieldCompany, "rbc")},
 			},
 			posting: event.Posting{Company: new("RBC")},
 			want:    true,
@@ -63,7 +63,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "description field",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldDescription, "analyst")},
+				Include: []config.FilterCondition{cond(config.FilterFieldDescription, "analyst")},
 			},
 			posting: event.Posting{DescriptionText: new("Looking for an Analyst")},
 			want:    true,
@@ -71,7 +71,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "location label",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
 			},
 			posting: event.Posting{Locations: []event.Location{{Label: new("OTTAWA, Ontario, Canada")}}},
 			want:    true,
@@ -79,7 +79,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "location city",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "toronto")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "toronto")},
 			},
 			posting: event.Posting{Locations: []event.Location{{City: new("Toronto")}}},
 			want:    true,
@@ -87,7 +87,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "location region",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "ontario")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ontario")},
 			},
 			posting: event.Posting{Locations: []event.Location{{Region: new("Ontario")}}},
 			want:    true,
@@ -95,7 +95,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "location country",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "canada")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "canada")},
 			},
 			posting: event.Posting{Locations: []event.Location{{Country: new("Canada")}}},
 			want:    true,
@@ -103,7 +103,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "location inspects every location",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "gatineau")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "gatineau")},
 			},
 			posting: event.Posting{Locations: []event.Location{
 				{City: new("Ottawa")},
@@ -114,7 +114,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "empty locations never match",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
 			},
 			posting: event.Posting{Locations: []event.Location{{}}},
 			want:    false,
@@ -122,15 +122,15 @@ func TestMatches(t *testing.T) {
 		{
 			name: "nil locations never match",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
+				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
 			},
 			posting: event.Posting{},
 			want:    false,
 		},
 		{
-			name: "or across any_of",
+			name: "or across include",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{
+				Include: []config.FilterCondition{
 					cond(config.FilterFieldTitle, "analyst"),
 					cond(config.FilterFieldLocation, "ottawa"),
 				},
@@ -141,8 +141,8 @@ func TestMatches(t *testing.T) {
 		{
 			name: "or within exclusions",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
-				ExcludeAnyOf: []config.FilterCondition{
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Exclude: []config.FilterCondition{
 					cond(config.FilterFieldTitle, "manager"),
 					cond(config.FilterFieldTitle, "director"),
 				},
@@ -153,8 +153,8 @@ func TestMatches(t *testing.T) {
 		{
 			name: "deny wins over allow",
 			filter: config.FilterConfig{
-				AnyOf:        []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
-				ExcludeAnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Exclude: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
 			},
 			posting: title("Manager & Analyst"),
 			want:    false,
@@ -162,7 +162,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "regex metacharacters are literal",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{
+				Include: []config.FilterCondition{
 					{Field: config.FilterFieldTitle, ContainsAny: []string{"c++", "a.b"}},
 				},
 			},
@@ -172,7 +172,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "regex dot does not wildcard",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{
+				Include: []config.FilterCondition{
 					{Field: config.FilterFieldTitle, ContainsAny: []string{"a.b"}},
 				},
 			},
@@ -182,7 +182,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "nil title never matches",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
 			},
 			posting: event.Posting{},
 			want:    false,
@@ -190,7 +190,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "nil description never matches",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldDescription, "analyst")},
+				Include: []config.FilterCondition{cond(config.FilterFieldDescription, "analyst")},
 			},
 			posting: event.Posting{},
 			want:    false,
@@ -198,7 +198,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "nil company never matches",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{cond(config.FilterFieldCompany, "rbc")},
+				Include: []config.FilterCondition{cond(config.FilterFieldCompany, "rbc")},
 			},
 			posting: event.Posting{},
 			want:    false,
@@ -206,7 +206,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "work mode exact match",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"hybrid"}}},
+				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"hybrid"}}},
 			},
 			posting: event.Posting{WorkMode: new("hybrid")},
 			want:    true,
@@ -214,7 +214,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "work mode exact enum only",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"onsite", "remote"}}},
+				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"onsite", "remote"}}},
 			},
 			posting: event.Posting{WorkMode: new("hybrid")},
 			want:    false,
@@ -222,7 +222,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "work mode allow nil never matches",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
+				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
 			posting: event.Posting{},
 			want:    false,
@@ -230,8 +230,8 @@ func TestMatches(t *testing.T) {
 		{
 			name: "nil work mode not excluded",
 			filter: config.FilterConfig{
-				AnyOf:        []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
-				ExcludeAnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Exclude: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
 			posting: title("Remote Analyst"),
 			want:    true,
@@ -239,8 +239,8 @@ func TestMatches(t *testing.T) {
 		{
 			name: "explicit remote exclusion",
 			filter: config.FilterConfig{
-				AnyOf:        []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
-				ExcludeAnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Exclude: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
 			posting: event.Posting{Title: new("Analyst"), WorkMode: new("remote")},
 			want:    false,
@@ -248,7 +248,7 @@ func TestMatches(t *testing.T) {
 		{
 			name: "work mode not inferred from description for allow",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
+				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
 			posting: event.Posting{DescriptionText: new("This role is remote")},
 			want:    false,
@@ -256,8 +256,8 @@ func TestMatches(t *testing.T) {
 		{
 			name: "work mode not inferred from description for exclusion",
 			filter: config.FilterConfig{
-				AnyOf:        []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
-				ExcludeAnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
+				Exclude: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
 			posting: event.Posting{Title: new("Analyst"), DescriptionText: new("This role is remote")},
 			want:    true,
@@ -265,17 +265,25 @@ func TestMatches(t *testing.T) {
 		{
 			name: "work mode not inferred from location",
 			filter: config.FilterConfig{
-				AnyOf: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"onsite"}}},
+				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"onsite"}}},
 			},
 			posting: event.Posting{Locations: []event.Location{{City: new("Onsite")}}},
 			want:    false,
 		},
 		{
-			name: "exclusion-only filter matches nothing",
+			name: "exclusion-only filter allows unmatched postings",
 			filter: config.FilterConfig{
-				ExcludeAnyOf: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
+				Exclude: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
 			},
 			posting: title("Analyst"),
+			want:    true,
+		},
+		{
+			name: "exclusion-only filter denies matching postings",
+			filter: config.FilterConfig{
+				Exclude: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
+			},
+			posting: title("Senior Manager"),
 			want:    false,
 		},
 	}

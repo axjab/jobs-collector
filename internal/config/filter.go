@@ -2,7 +2,6 @@ package config
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -17,13 +16,13 @@ const (
 	FilterFieldWorkMode    = "work_mode"
 )
 
-// FilterConfig selects which canonical postings become events. Omitting the
-// filter matches every posting; configuring it requires a non-empty positive
-// allowlist and optionally adds a deny list. Exclusions win over allows.
+// FilterConfig selects which canonical postings become events. Both lists are
+// optional: an empty or omitted include list allows every posting, an empty or
+// omitted exclude list excludes nothing, and exclusions win over includes.
 type FilterConfig struct {
-	AnyOf        []FilterCondition `json:"any_of"`
-	ExcludeAnyOf []FilterCondition `json:"exclude_any_of,omitempty"`
-	set          bool
+	Include []FilterCondition `json:"include"`
+	Exclude []FilterCondition `json:"exclude,omitempty"`
+	set     bool
 }
 
 // FilterCondition is one allow or exclusion predicate. Text fields use
@@ -34,8 +33,8 @@ type FilterCondition struct {
 	OneOf       []string `json:"one_of,omitempty"`
 }
 
-// UnmarshalJSON distinguishes an omitted filter from an explicitly supplied
-// null or empty object so validation can reject the latter.
+// UnmarshalJSON records that a filter block was explicitly supplied, including
+// null and empty objects, so startup can warn about an empty filter.
 func (f *FilterConfig) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		*f = FilterConfig{set: true}
@@ -51,17 +50,17 @@ func (f *FilterConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// ExplicitlyEmpty reports whether a filter block was supplied without any
+// include or exclude conditions. An omitted filter returns false.
+func (f FilterConfig) ExplicitlyEmpty() bool {
+	return f.set && len(f.Include) == 0 && len(f.Exclude) == 0
+}
+
 func (f FilterConfig) validate() error {
-	if !f.set && f.AnyOf == nil && f.ExcludeAnyOf == nil {
-		return nil
-	}
-	if len(f.AnyOf) == 0 {
-		return errors.New("config: filter: any_of must contain at least one condition")
-	}
-	if err := validateFilterConditions(f.AnyOf, "config: filter.any_of"); err != nil {
+	if err := validateFilterConditions(f.Include, "config: filter.include"); err != nil {
 		return err
 	}
-	if err := validateFilterConditions(f.ExcludeAnyOf, "config: filter.exclude_any_of"); err != nil {
+	if err := validateFilterConditions(f.Exclude, "config: filter.exclude"); err != nil {
 		return err
 	}
 	return nil

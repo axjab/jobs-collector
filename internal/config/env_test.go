@@ -93,23 +93,23 @@ func TestLoadEnvOverrides(t *testing.T) {
 }
 
 func TestLoadFilterEnvOverride(t *testing.T) {
-	base := withFilter(`{"any_of":[{"field":"title","contains_any":["base"]}]}`)
+	base := withFilter(`{"include":[{"field":"title","contains_any":["base"]}]}`)
 
 	t.Run("direct yaml", func(t *testing.T) {
-		t.Setenv("JOBS_COLLECTOR_FILTER", "any_of:\n  - field: title\n    contains_any: [analyst]\nexclude_any_of:\n  - field: title\n    contains_any: [manager]\n")
+		t.Setenv("JOBS_COLLECTOR_FILTER", "include:\n  - field: title\n    contains_any: [analyst]\nexclude:\n  - field: title\n    contains_any: [manager]\n")
 		t.Setenv("JOBS_COLLECTOR_PATHS_STATE_DIR", "/tmp/env-state")
 		t.Setenv("JOBS_COLLECTOR_PATHS", "not-a-mapping")
 		cfg, err := Load(writeTemp(t, base))
 		if err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if len(cfg.Filter.AnyOf) != 1 || cfg.Filter.AnyOf[0].Field != FilterFieldTitle ||
-			len(cfg.Filter.AnyOf[0].ContainsAny) != 1 || cfg.Filter.AnyOf[0].ContainsAny[0] != "analyst" {
-			t.Fatalf("filter any_of = %+v", cfg.Filter.AnyOf)
+		if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldTitle ||
+			len(cfg.Filter.Include[0].ContainsAny) != 1 || cfg.Filter.Include[0].ContainsAny[0] != "analyst" {
+			t.Fatalf("filter include = %+v", cfg.Filter.Include)
 		}
-		if len(cfg.Filter.ExcludeAnyOf) != 1 || cfg.Filter.ExcludeAnyOf[0].Field != FilterFieldTitle ||
-			len(cfg.Filter.ExcludeAnyOf[0].ContainsAny) != 1 || cfg.Filter.ExcludeAnyOf[0].ContainsAny[0] != "manager" {
-			t.Fatalf("filter exclude_any_of = %+v", cfg.Filter.ExcludeAnyOf)
+		if len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldTitle ||
+			len(cfg.Filter.Exclude[0].ContainsAny) != 1 || cfg.Filter.Exclude[0].ContainsAny[0] != "manager" {
+			t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
 		}
 		if cfg.Paths.StateDir != "/tmp/env-state" || cfg.Paths.InboxDir != "/tmp/jobs-collector-inbox" {
 			t.Fatalf("paths recursion broken: %+v", cfg.Paths)
@@ -117,45 +117,69 @@ func TestLoadFilterEnvOverride(t *testing.T) {
 	})
 
 	t.Run("direct json", func(t *testing.T) {
-		t.Setenv("JOBS_COLLECTOR_FILTER", `{"any_of":[{"field":"work_mode","one_of":["hybrid"]}],"exclude_any_of":[{"field":"company","contains_any":["rbc"]}]}`)
+		t.Setenv("JOBS_COLLECTOR_FILTER", `{"include":[{"field":"work_mode","one_of":["hybrid"]}],"exclude":[{"field":"company","contains_any":["rbc"]}]}`)
 		cfg, err := Load(writeTemp(t, base))
 		if err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if len(cfg.Filter.AnyOf) != 1 || cfg.Filter.AnyOf[0].Field != FilterFieldWorkMode ||
-			len(cfg.Filter.AnyOf[0].OneOf) != 1 || cfg.Filter.AnyOf[0].OneOf[0] != "hybrid" {
-			t.Fatalf("filter any_of = %+v", cfg.Filter.AnyOf)
+		if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldWorkMode ||
+			len(cfg.Filter.Include[0].OneOf) != 1 || cfg.Filter.Include[0].OneOf[0] != "hybrid" {
+			t.Fatalf("filter include = %+v", cfg.Filter.Include)
 		}
-		if len(cfg.Filter.ExcludeAnyOf) != 1 || cfg.Filter.ExcludeAnyOf[0].Field != FilterFieldCompany ||
-			len(cfg.Filter.ExcludeAnyOf[0].ContainsAny) != 1 || cfg.Filter.ExcludeAnyOf[0].ContainsAny[0] != "rbc" {
-			t.Fatalf("filter exclude_any_of = %+v", cfg.Filter.ExcludeAnyOf)
+		if len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldCompany ||
+			len(cfg.Filter.Exclude[0].ContainsAny) != 1 || cfg.Filter.Exclude[0].ContainsAny[0] != "rbc" {
+			t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
 		}
 	})
 
 	t.Run("file companion", func(t *testing.T) {
 		t.Setenv("JOBS_COLLECTOR_FILTER_FILE", writeEnvFile(t,
-			"any_of:\n  - field: location\n    contains_any: [ottawa]\nexclude_any_of:\n  - field: title\n    contains_any: [manager]\n"))
+			"include:\n  - field: location\n    contains_any: [ottawa]\nexclude:\n  - field: title\n    contains_any: [manager]\n"))
 		cfg, err := Load(writeTemp(t, base))
 		if err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if len(cfg.Filter.AnyOf) != 1 || cfg.Filter.AnyOf[0].Field != FilterFieldLocation ||
-			len(cfg.Filter.ExcludeAnyOf) != 1 || cfg.Filter.ExcludeAnyOf[0].Field != FilterFieldTitle {
+		if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldLocation ||
+			len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldTitle {
 			t.Fatalf("filter = %+v", cfg.Filter)
 		}
 	})
+
+	for _, tc := range []struct {
+		name          string
+		value         string
+		explicitEmpty bool
+		excludeLen    int
+	}{
+		{name: "empty mapping accepted", value: "{}", explicitEmpty: true},
+		{name: "null accepted", value: "null", explicitEmpty: true},
+		{name: "empty include accepted", value: "include: []\n", explicitEmpty: true},
+		{name: "exclusion only accepted", value: "exclude:\n  - field: title\n    contains_any: [manager]\n", excludeLen: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("JOBS_COLLECTOR_FILTER", tc.value)
+			cfg, err := Load(writeTemp(t, base))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Filter.ExplicitlyEmpty() != tc.explicitEmpty {
+				t.Fatalf("ExplicitlyEmpty = %v, want %v", cfg.Filter.ExplicitlyEmpty(), tc.explicitEmpty)
+			}
+			if len(cfg.Filter.Exclude) != tc.excludeLen {
+				t.Fatalf("exclude = %+v, want len %d", cfg.Filter.Exclude, tc.excludeLen)
+			}
+		})
+	}
 
 	for _, tc := range []struct {
 		name    string
 		value   string
 		wantSub string
 	}{
-		{name: "exclusion only rejected", value: "exclude_any_of:\n  - field: title\n    contains_any: [manager]\n", wantSub: "filter"},
-		{name: "empty mapping rejected", value: "{}", wantSub: "filter"},
-		{name: "null rejected", value: "null", wantSub: "filter"},
-		{name: "empty any_of rejected", value: "any_of: []\n", wantSub: "filter"},
-		{name: "invalid condition names filter", value: "any_of:\n  - field: title\n    contains_any: [\"\"]\n", wantSub: "filter"},
-		{name: "malformed yaml names variable", value: "any_of: [", wantSub: "JOBS_COLLECTOR_FILTER must be a YAML filter mapping"},
+		{name: "invalid condition names filter", value: "include:\n  - field: title\n    contains_any: [\"\"]\n", wantSub: "filter.include[0]"},
+		{name: "wrong matcher names include path", value: "include:\n  - field: title\n    one_of: [remote]\n", wantSub: "filter.include[0]"},
+		{name: "unknown key names variable", value: "include: []\nbogus: 1\n", wantSub: "JOBS_COLLECTOR_FILTER must be a YAML filter mapping"},
+		{name: "malformed yaml names variable", value: "include: [", wantSub: "JOBS_COLLECTOR_FILTER must be a YAML filter mapping"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("JOBS_COLLECTOR_FILTER", tc.value)

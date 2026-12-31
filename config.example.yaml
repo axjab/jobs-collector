@@ -45,12 +45,12 @@ notifications:
       timeout_seconds: 10
 
 filter:
-  any_of:
+  include:
     - field: location
       contains_any: [ottawa, gatineau]
     - field: title
       contains_any: [analyst]
-  exclude_any_of:
+  exclude:
     - field: title
       contains_any: [manager]
 

@@ -20,13 +20,108 @@ import (
 )
 
 func titleFilter(allow, exclude []string) config.FilterConfig {
-	fc := config.FilterConfig{
-		AnyOf: []config.FilterCondition{{Field: config.FilterFieldTitle, ContainsAny: allow}},
+	var fc config.FilterConfig
+	if len(allow) > 0 {
+		fc.Include = []config.FilterCondition{{Field: config.FilterFieldTitle, ContainsAny: allow}}
 	}
 	if len(exclude) > 0 {
-		fc.ExcludeAnyOf = []config.FilterCondition{{Field: config.FilterFieldTitle, ContainsAny: exclude}}
+		fc.Exclude = []config.FilterCondition{{Field: config.FilterFieldTitle, ContainsAny: exclude}}
 	}
 	return fc
+}
+
+func TestExplicitEmptyFilterWarnsAndAllowsAll(t *testing.T) {
+	clock := newFakeClock()
+	root := t.TempDir()
+	raw, err := json.Marshal(map[string]any{
+		"paths": map[string]any{"state_dir": root + "/state", "inbox_dir": root + "/inbox"},
+		"polling": map[string]any{
+			"fast_interval_seconds": 45,
+			"full_interval_seconds": 3600,
+			"backfill_emit":         true,
+		},
+		"http": map[string]any{
+			"user_agent":              "Test/1.0",
+			"request_timeout_seconds": 5,
+			"max_retries":             0,
+			"detail_min_interval_ms":  0,
+		},
+		"notifications": map[string]any{"channels": []any{}},
+		"filter":        map[string]any{},
+		"sources":       []map[string]any{{"id": "alpha", "type": "fake", "options": map[string]any{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := root + "/config.json"
+	if err := os.WriteFile(configPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		t.Fatalf("Load empty filter config: %v", err)
+	}
+	if !cfg.Filter.ExplicitlyEmpty() {
+		t.Fatalf("filter should be explicitly empty: %+v", cfg.Filter)
+	}
+	provider := &fakeProvider{items: []source.Item{
+		{ExternalID: "1", URL: "https://example.test/job/1", Title: "Anything"},
+	}}
+	providers := map[string]source.Provider{"alpha": provider}
+	seedState(t, cfg, nil)
+
+	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
+	if got := len(readInboxEvents(t, cfg)); got != 1 {
+		t.Fatalf("inbox events = %d, want 1", got)
+	}
+	foundWarning := false
+	for _, l := range parseLogs(t, logs) {
+		if l["event"] == "filter_empty" {
+			foundWarning = true
+			if l["level"] != "warn" {
+				t.Fatalf("filter_empty level = %v, want warn", l["level"])
+			}
+		}
+	}
+	if !foundWarning {
+		t.Fatalf("missing filter_empty warning: %s", logs)
+	}
+}
+
+func TestExcludeOnlyFilterAllowsNonMatches(t *testing.T) {
+	clock := newFakeClock()
+	cfg := testConfig(t, "https://example.invalid")
+	cfg.Sources = fakeSources("alpha")
+	cfg.Polling.BackfillEmit = true
+	cfg.Filter = titleFilter(nil, []string{"manager"})
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
+	provider := &fakeProvider{items: []source.Item{
+		{ExternalID: "1", URL: "https://example.test/job/1", Title: "Senior Analyst"},
+		{ExternalID: "2", URL: "https://example.test/job/2", Title: "Manager Analyst"},
+	}}
+	providers := map[string]source.Provider{"alpha": provider}
+	seedState(t, cfg, nil)
+
+	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
+	events := readInboxEvents(t, cfg)
+	if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
+		t.Fatalf("inbox events = %+v", events)
+	}
+	if got := len(readHookCalls(t, hookLog)); got != 1 {
+		t.Fatalf("hook calls = %d, want 1", got)
+	}
+	st := readStateFile(t, cfg)
+	if se := st.Seen["alpha:1"]; se.DeliveryStatus != state.StatusDelivered {
+		t.Fatalf("alpha:1 seen = %+v", se)
+	}
+	se2, ok := st.Seen["alpha:2"]
+	if !ok || se2.DeliveryStatus != state.StatusFiltered || se2.EventID != "" || se2.DetectedAt != "" {
+		t.Fatalf("alpha:2 seen = %+v (found=%v)", se2, ok)
+	}
+	if !strings.Contains(logs, `"posting_id":"alpha:2"`) {
+		t.Fatalf("missing event_filtered metadata: %s", logs)
+	}
 }
 
 func TestFilterFastAndFullRecordFilteredWithoutSideEffects(t *testing.T) {
