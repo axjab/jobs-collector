@@ -4,10 +4,11 @@ Watch configured job sources through small Go adapters, dedup postings by
 source-qualified identity (`<source>:<external-id>`), perform bounded detail
 enrichment, and emit one immutable JSON event per new posting. Delivery is
 at-least-once with a configurable deadline: the default local spool with an
-optional hook, or an optional NATS JetStream sink. RBC is the first adapter; the
-daemon itself is provider-neutral. Best-effort notifications can be sent to
-configured channels (ntfy is implemented). Contracts are authoritative in
-`docs/SPEC.md`.
+optional hook, or an optional NATS JetStream sink. RBC and Scotiabank adapters
+are implemented; the daemon itself is provider-neutral. Best-effort
+notifications can be sent to configured channels (ntfy is implemented).
+Contracts are authoritative in `docs/SPEC.md`; provider investigation notes are
+in `docs/PROVIDER_NOTES.md`.
 
 ## Architecture
 
@@ -57,8 +58,10 @@ atomic event files and optionally invokes `hook_cmd`; `hook_cmd: []` disables
 the hook. Set `delivery_mode: "nats"` and the `nats_*` fields to publish to a
 durable JetStream stream instead. Set `health_addr` (for example
 `127.0.0.1:8080`) to enable the opt-in `GET /health` heartbeat; leave it empty to
-disable it. Add more providers under `sources` with registered adapter types
-(`rbc` today). Notifications default to `type:"ntfy"` at
+disable it. Add more providers under `sources` with registered adapter types;
+`type` selects the adapter (`rbc`, `scotiabank`). Scotiabank configuration and
+provider probe notes are in `docs/PROVIDER_NOTES.md`. Notifications default to
+`type:"ntfy"` at
 `https://ntfy.sh/jobs-alert`; override `notifications[].url` or set
 `notifications: []` to disable. Run `just notify-test` (optionally with a config
 path, `--url`, and `--type`) to send a real sample notification through the same
@@ -95,11 +98,12 @@ overrides apply when testing with a config file.
 ## Development
 
 Unit tests use `testdata/` fixtures and `httptest` only; they make zero live
-network calls (including no live NATS or RBC calls). Live acceptance against a
-provider is explicit and never part of `just check` or unit tests.
+network calls (including no live NATS, RBC or Scotiabank calls). Live acceptance
+against a provider is explicit and never part of `just check` or unit tests.
 
-Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md` and
-iteration notes in `docs/`.
+Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md`,
+provider investigation notes in `docs/PROVIDER_NOTES.md`, and iteration notes in
+`docs/`.
 
 ## Roadmap (later)
 

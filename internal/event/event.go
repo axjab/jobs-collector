@@ -81,6 +81,8 @@ var timestampLayouts = []string{
 	"2006-01-02T15:04:05.000-0700",
 	"2006-01-02T15:04:05-0700",
 	"2006-01-02",
+	"Jan 2, 2006",
+	"Mon Jan 02 15:04:05 MST 2006",
 }
 
 // NormalizeTimestamp parses a provider timestamp and returns it in RFC 3339

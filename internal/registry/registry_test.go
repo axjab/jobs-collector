@@ -53,6 +53,55 @@ func TestBuildValidRBC(t *testing.T) {
 	}
 }
 
+func scotiabankSource(t *testing.T, options string) config.SourceConfig {
+	t.Helper()
+	if !json.Valid([]byte(options)) {
+		t.Fatalf("test options are invalid JSON: %s", options)
+	}
+	return config.SourceConfig{ID: "scotiabank", Type: "scotiabank", Options: json.RawMessage(options)}
+}
+
+func TestBuildValidScotiabank(t *testing.T) {
+	src := scotiabankSource(t, `{"base_url":"https://jobs.scotiabank.com"}`)
+	providers, err := Build(baseConfig(src))
+	if err != nil {
+		t.Fatalf("Build valid scotiabank source: %v", err)
+	}
+	if len(providers) != 1 {
+		t.Fatalf("providers = %d, want 1", len(providers))
+	}
+	if p, ok := providers["scotiabank"]; !ok || p == nil {
+		t.Fatalf("missing scotiabank provider: %v", providers)
+	}
+}
+
+func TestBuildMalformedScotiabankOptions(t *testing.T) {
+	cases := []struct {
+		name    string
+		options string
+		wantSub string
+	}{
+		{"unknown field", `{"base_url":"https://jobs.scotiabank.com","mystery":1}`, "unknown field"},
+		{"empty base_url", `{"base_url":""}`, "base_url"},
+		{"trailing slash", `{"base_url":"https://jobs.scotiabank.com/"}`, "trailing slash"},
+		{"trailing json", `{"base_url":"https://jobs.scotiabank.com"} {}`, "trailing"},
+		{"non-absolute", `{"base_url":"jobs.scotiabank.com"}`, "absolute"},
+		{"query", `{"base_url":"https://jobs.scotiabank.com?x=1"}`, "query"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := config.SourceConfig{ID: "scotiabank", Type: "scotiabank", Options: json.RawMessage(tc.options)}
+			_, err := Build(baseConfig(src))
+			if err == nil {
+				t.Fatalf("expected error for %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), `source "scotiabank"`) || !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("error = %q, want source prefix and %q", err, tc.wantSub)
+			}
+		})
+	}
+}
+
 func TestBuildUnknownType(t *testing.T) {
 	src := config.SourceConfig{ID: "bad", Type: "unknown", Options: json.RawMessage(`{}`)}
 	_, err := Build(baseConfig(src))

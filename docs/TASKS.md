@@ -1,5 +1,23 @@
 # TASKS — jobs-ingress
 
+## i006 — Scotiabank adapter (completed)
+
+- Add `internal/scotiabank` implementing `source.Provider` for the SuccessFactors
+  jobs2web site: strict `base_url` options, bounded one-page search fast
+  discovery, streaming RSS feed full reconciliation, and detail enrichment with
+  listing fallbacks; preserve numeric native IDs and standard-library-only
+  XML/HTML parsing.
+- Register `type: "scotiabank"` in `internal/registry`; keep RBC construction
+  and behavior unchanged.
+- Extend `event.NormalizeTimestamp` for listing `Jan 2, 2006` and detail
+  `Mon Jan 02 15:04:05 MST 2006`; add synthetic search/feed/detail fixtures.
+- Add offline client/parser/provider/registry/event tests plus daemon
+  integration proving one enriched `scotiabank:<numeric>` event and zero
+  duplicate emissions across repeated full+fast cycles.
+- Record RBC/Workday probe results and Scotiabank endpoint details in
+  `docs/PROVIDER_NOTES.md`; update `SPEC.md`, `README.md`, `AGENTS.md` and
+  `CHECKLIST.md`.
+
 ## i005 — Config environment overrides (completed)
 
 - Add `JOBS_INGRESS_<UPPER_JSON_KEY>` overrides for every top-level config key,

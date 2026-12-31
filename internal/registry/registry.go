@@ -5,6 +5,7 @@ import (
 
 	"jobsingress/internal/config"
 	"jobsingress/internal/rbc"
+	"jobsingress/internal/scotiabank"
 	"jobsingress/internal/source"
 )
 
@@ -21,6 +22,12 @@ func Build(cfg config.Config) (map[string]source.Provider, error) {
 		switch sc.Type {
 		case "rbc":
 			p, err := rbc.NewProvider(sc.Options, httpSettings)
+			if err != nil {
+				return nil, fmt.Errorf("source %q: %w", sc.ID, err)
+			}
+			providers[sc.ID] = p
+		case "scotiabank":
+			p, err := scotiabank.NewProvider(sc.Options, httpSettings)
 			if err != nil {
 				return nil, fmt.Errorf("source %q: %w", sc.ID, err)
 			}

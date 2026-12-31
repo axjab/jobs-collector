@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+  <channel>
+    <title>Scotiabank Jobs</title>
+    <link>https://jobs.scotiabank.com</link>
+    <description>Scotiabank job feed</description>
+    <item>
+      <title>Example Job</title>
+      <link>https://jobs.scotiabank.com/job/Example-Job/123456789/</link>
+      <guid>123456789</guid>
+      <g:id>123456789</g:id>
+      <g:location>Toronto, ON, CA, M5H 1H1</g:location>
+      <g:employer>Scotiabank</g:employer>
+      <g:job_function>Operations</g:job_function>
+      <g:expiration_date>2027-02-22</g:expiration_date>
+      <description><![CDATA[<p>Untrusted description should not be retained.</p>]]></description>
+    </item>
+    <item>
+      <title>Second Job</title>
+      <link>https://jobs.scotiabank.com/job/Second-Job/987654321/</link>
+      <guid>987654321</guid>
+      <g:id>987654321</g:id>
+      <g:location>Ottawa, ON, CA</g:location>
+      <description><![CDATA[<p>Another description.</p>]]></description>
+    </item>
+  </channel>
+</rss>

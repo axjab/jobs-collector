@@ -78,3 +78,14 @@
   overrides through `config.Load`.
 - [x] Docs (`SPEC.md`, `AGENTS.md`, `README.md`, `TASKS.md`) updated; example
   config targets `/var/lib/jobs-ingress` and validates through `registry.Build`.
+- [x] Scotiabank adapter verified: strict `base_url`; bounded one-page search
+  fast discovery (`table#searchresults`, desktop/mobile duplicate suppression,
+  `jobDate`/`jobLocation`, invalid rows counted, `search_failed`/`invalid_item`);
+  streaming RSS feed full reconciliation (RSS 2.0/Google Base namespace,
+  `guid`/`g:id` equality, 64 MiB decoded cap, `feed_failed`, partial items
+  returned, no `count_mismatch`); fallback and enriched detail mapping (clean
+  h1 and balanced nested description span, JobPosting metadata, same-host apply
+  URL, listing fallbacks, HTML/base64 absent from description, no
+  description/URL leak in errors); numeric `scotiabank:<id>` dedup across
+  repeated full+fast cycles; explicit live acceptance outside unit tests
+  recorded in `docs/PROVIDER_NOTES.md`.

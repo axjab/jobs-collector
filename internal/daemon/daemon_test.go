@@ -1292,15 +1292,19 @@ func TestConfigExampleValid(t *testing.T) {
 		t.Fatalf("unexpected example notification policy: cooldown=%d count_mismatch=%v",
 			cfg.NotifyAnomalyCooldownSeconds, cfg.NotifyCountMismatch)
 	}
-	if len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
+	if len(cfg.Sources) != 2 ||
+		cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" ||
+		cfg.Sources[1].ID != "scotiabank" || cfg.Sources[1].Type != "scotiabank" {
 		t.Fatalf("unexpected example config sources: %+v", cfg)
 	}
 	providers, err := registry.Build(cfg)
 	if err != nil {
 		t.Fatalf("registry.Build example config: %v", err)
 	}
-	if p, ok := providers["rbc"]; !ok || p == nil {
-		t.Fatalf("example config missing rbc provider: %+v", providers)
+	for _, id := range []string{"rbc", "scotiabank"} {
+		if p, ok := providers[id]; !ok || p == nil {
+			t.Fatalf("example config missing %s provider: %+v", id, providers)
+		}
 	}
 }
 
@@ -1587,6 +1591,137 @@ func TestProviderInvalidItemSkipped(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("missing invalid_item warning: %s", logs)
+	}
+}
+
+func TestScotiabankSourceEndToEnd(t *testing.T) {
+	clock := newFakeClock()
+	detail, err := os.ReadFile("../../testdata/scotiabank_detail.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/sitemap_index.xml":
+			_, _ = io.WriteString(w, `<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0"><channel><item><title>Example Job</title><link>`+srv.URL+`/job/Example-Job/123456789/</link><guid>123456789</guid><g:id>123456789</g:id><g:location>Toronto, ON, CA, M5H 1H1</g:location></item></channel></rss>`)
+		case r.URL.Path == "/search/":
+			if r.URL.RawQuery != "q=&sortColumn=referencedate&sortDirection=desc&startrow=0" {
+				t.Errorf("search query = %q", r.URL.RawQuery)
+			}
+			_, _ = io.WriteString(w, `<table id="searchresults"><tbody><tr><td class="colTitle"><a class="jobTitle-link" href="/job/Example-Job/123456789/">Example Job</a></td><td class="colDate hidden-phone"><span class="jobDate">Dec 30, 2026</span></td><td class="colLocation hidden-phone"><span class="jobLocation">Toronto, ON, CA, M5H 1H1</span></td></tr></tbody></table>`)
+		case r.URL.Path == "/job/Example-Job/123456789/":
+			_, _ = w.Write(detail)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	options, err := json.Marshal(map[string]string{"base_url": srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(t, srv.URL)
+	cfg.Sources = []config.SourceConfig{{ID: "scotiabank", Type: "scotiabank", Options: options}}
+	cfg.BackfillEmit = true
+	hookScript, alertScript, hookLog, alertLog := makeHookScripts(t)
+	cfg.HookCmd = []string{hookScript}
+	cfg.AlertCmd = []string{alertScript}
+
+	logs := runCycle(t, cfg, true, false, clock)
+	emitted := 0
+	foundFull, foundFast := false, false
+	for _, l := range parseLogs(t, logs) {
+		switch l["event"] {
+		case "event_emitted":
+			if l["posting_id"] == "scotiabank:123456789" {
+				emitted++
+				if l["source"] != "scotiabank" || l["detail_complete"] != true || l["discovery"] != "feed" {
+					t.Errorf("event_emitted log = %v", l)
+				}
+			}
+		case "full_pass":
+			if l["source"] == "scotiabank" {
+				foundFull = true
+				if l["discovery"] != "feed" || l["complete"] != true || l["backfill_done"] != true || l["jobs"] != float64(1) {
+					t.Errorf("full_pass log = %v", l)
+				}
+			}
+		case "fast_pass":
+			if l["source"] == "scotiabank" {
+				foundFast = true
+				if l["discovery"] != "search" || l["pages"] != float64(1) || l["jobs"] != float64(1) || l["new"] != float64(0) {
+					t.Errorf("fast_pass log = %v", l)
+				}
+			}
+		case "anomaly":
+			t.Errorf("unexpected anomaly: %v", l)
+		}
+	}
+	if emitted != 1 || !foundFull || !foundFast {
+		t.Fatalf("logs missing expected events: emitted=%d full=%v fast=%v logs=%s", emitted, foundFull, foundFast, logs)
+	}
+
+	events := readInboxEvents(t, cfg)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	e := events[0]
+	url := srv.URL + "/job/Example-Job/123456789/"
+	if e.Source != "scotiabank" || e.Posting.ID != "scotiabank:123456789" ||
+		e.Posting.URL != url || e.Posting.CanonicalURL == nil || *e.Posting.CanonicalURL != url {
+		t.Fatalf("event identity = %+v", e)
+	}
+	if e.Posting.Company == nil || *e.Posting.Company != "Scotiabank" ||
+		e.Posting.Title == nil || *e.Posting.Title != "Example Job" {
+		t.Fatalf("event company/title = %+v", e.Posting)
+	}
+	if len(e.Posting.Locations) != 1 || e.Posting.Locations[0].Label == nil || *e.Posting.Locations[0].Label != "Toronto, ON, CA, M5H 1H1" ||
+		e.Posting.Locations[0].City == nil || *e.Posting.Locations[0].City != "Toronto" ||
+		e.Posting.Locations[0].Region == nil || *e.Posting.Locations[0].Region != "ON" ||
+		e.Posting.Locations[0].Country == nil || *e.Posting.Locations[0].Country != "CA" {
+		t.Fatalf("event locations = %+v", e.Posting.Locations)
+	}
+	if e.Posting.ApplyURL == nil || *e.Posting.ApplyURL != srv.URL+"/apply/123456789" ||
+		e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-03T02:00:00Z" ||
+		e.Posting.ClosesAt != nil || e.Posting.WorkMode != nil ||
+		e.Posting.DescriptionText == nil || *e.Posting.DescriptionText != "Example & Description" ||
+		e.Posting.Extra == nil || len(e.Posting.Extra) != 0 || !e.Posting.DetailComplete {
+		t.Fatalf("event posting = %+v", e.Posting)
+	}
+	calls := readHookCalls(t, hookLog)
+	if len(calls) != 1 || calls[0].EventID != e.EventID {
+		t.Fatalf("hook calls = %+v", calls)
+	}
+	if len(readAlertCalls(t, alertLog)) != 0 {
+		t.Fatalf("unexpected alerts: %+v", readAlertCalls(t, alertLog))
+	}
+	st := readStateFile(t, cfg)
+	se, ok := st.Seen["scotiabank:123456789"]
+	if !ok || se.Discovery != "feed" || se.EventID != e.EventID || !se.DetailComplete || se.DeliveryStatus != state.StatusDelivered {
+		t.Fatalf("seen entry = %+v (found=%v)", se, ok)
+	}
+	if len(st.PendingDelivery) != 0 {
+		t.Fatalf("pending deliveries = %+v", st.PendingDelivery)
+	}
+	pm := st.Meta.Providers["scotiabank"]
+	if !pm.BackfillDone || pm.LastFullAt == "" || pm.LastFastAt == "" {
+		t.Fatalf("provider meta = %+v", pm)
+	}
+
+	clock.Advance(time.Second)
+	logs2 := runCycle(t, cfg, true, false, clock)
+	for _, l := range parseLogs(t, logs2) {
+		if l["event"] == "event_emitted" {
+			t.Fatalf("unexpected duplicate event_emitted: %v", l)
+		}
+	}
+	if len(inboxFiles(t, cfg)) != 1 || len(readHookCalls(t, hookLog)) != 1 || len(readAlertCalls(t, alertLog)) != 0 {
+		t.Fatalf("second cycle produced duplicates: files=%v hooks=%v alerts=%v", inboxFiles(t, cfg), readHookCalls(t, hookLog), readAlertCalls(t, alertLog))
+	}
+	st2 := readStateFile(t, cfg)
+	if se2 := st2.Seen["scotiabank:123456789"]; se2.EventID != e.EventID {
+		t.Fatalf("second cycle changed seen event id: %+v", se2)
 	}
 }
 

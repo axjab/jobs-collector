@@ -268,6 +268,97 @@ error.
 - Anomaly kinds: `count_mismatch`, `widgets_failed`, `widgets_page_cap`,
   `widgets_bad_response`, `sitemap_index_invalid`, `sitemap_fetch_failed`.
 
+### Scotiabank adapter
+
+`type: "scotiabank"` adapts the SuccessFactors jobs2web site at
+`https://jobs.scotiabank.com` (configurable `base_url`). `options` is strictly
+decoded (`base_url` only; unknown fields and trailing JSON rejected).
+`base_url` must be an absolute `http`/`https` URL with a host and no trailing
+slash, user info, query, or fragment; invalid options or URLs create no files
+or directories. Native posting IDs are the numeric trailing path segment of
+`/<numeric-id>/` (trailing slash optional); the daemon assigns
+`<source.id>:<numeric-id>`.
+
+- **HTTP:** every request uses `user_agent`; search/detail send
+  `Accept: text/html,application/xhtml+xml`, feed sends
+  `Accept: application/rss+xml,application/xml;q=0.9,text/xml;q=0.8`.
+  Decoded body caps are 2 MiB for search and detail and 64 MiB for the
+  streaming RSS feed (gzip is decoded by the transport before the cap). Retries
+  follow `max_retries` with retryable 429/5xx, non-retryable 403/other non-200,
+  `Retry-After` seconds capped at 120s, and exponential 2s,4s,8s,16s... capped
+  at 30s. Detail GETs are globally serialized with `detail_min_interval_ms`
+  between request starts. Context cancellation interrupts requests, backoff and
+  throttling and yields an incomplete pass without a new failure anomaly.
+  Errors contain only operation/URL/status or XML/HTML structure diagnostics;
+  cookies, response headers, bodies and descriptions are never logged or
+  echoed. Response bodies are always closed.
+- **Identity and timestamps:** job URLs resolve relative links, must use the
+  configured base scheme/host, and reject query/fragment/userinfo; the
+  returned canonical URL preserves percent-escaped path bytes. Listing
+  `Dec 30, 2026` and detail `Thu Dec 03 02:00:00 UTC 2026` normalize to UTC
+  RFC 3339; missing/invalid dates remain null. Locations retain the trimmed
+  raw display label (including comma-separated postal codes) and populate city,
+  region, and country from the first three comma-separated parts when present,
+  preserving source abbreviations and nulling absent subfields. Remote mode is
+  never inferred and unknown locations are not expanded.
+- **Fast:** GET
+  `{base_url}/search/?q=&sortColumn=referencedate&sortDirection=desc&startrow=0`.
+  Require the `table#searchresults` marker (HTML challenge/error pages are not
+  empty inventories). Parse each row containing `a.jobTitle-link`: use the
+  first title link per row (desktop/mobile duplicates in a row do not duplicate
+  jobs), `span.jobDate` under `td.colDate.hidden-phone`, and `span.jobLocation`
+  under `td.colLocation.hidden-phone` (distance text is never a date). Invalid
+  same-origin/URL/ID rows are skipped and counted. Dedup/sort by numeric ID
+  string. Result: discovery `"search"`, `complete:true` only after a valid
+  table/request, stats `{pages:1, jobs:N, invalid_items:M}`. Transport/table
+  failure returns no jobs, `complete:false`,
+  `search_failed` with message `Scotiabank search discovery failed` and
+  `{error}`. Invalid rows retain valid rows and emit one `invalid_item` anomaly
+  with message `Scotiabank search skipped invalid items` and `{count}`. Fast
+  updates only `last_fast_at`.
+- **Full:** GET `{base_url}/sitemap_index.xml`, which is an RSS 2.0 feed (Google
+  Base namespace), not sitemap XML. Parse `channel/item` incrementally with an
+  `xml.Decoder` over a 64 MiB decoded counting reader; never buffer the full
+  feed and discard `<description>`. Require RSS root/channel structure. Each
+  item requires `<link>` with a canonical numeric job URL; `<title>` is the raw
+  source display title; `<location>` or namespaced `g:location` supplies the
+  display location when present; `pubDate` is used only when present (observed
+  feed items have none). When present, `<guid>` and `g:id` must equal the
+  trailing link ID or the item is counted invalid. Dedup/sort by numeric ID
+  string. Result: discovery `"feed"`, stats `{jobs:N, invalid_items:M}`,
+  `complete:true` after a valid RSS/channel read even with zero jobs. Missing
+  structure, malformed/truncated XML, HTTP failure, or body-cap breach yields
+  `complete:false` and one `feed_failed` anomaly with message
+  `Scotiabank RSS discovery failed` and `{error}`; successfully read prior
+  items may be returned, but incomplete passes do not advance
+  `backfill_done`/`last_full_at`. Successfully parsed invalid items aggregate
+  into one `invalid_item` anomaly with message
+  `Scotiabank feed skipped invalid items` and `{count}`. There is no
+  cross-endpoint `count_mismatch`.
+- **Enrich and fallback mapping:** `Enrich` first validates `item.url` with
+  `canonicalJobURL`, requires the exact canonical absolute URL and matching
+  numeric `ExternalID`, then fetches only that same-origin URL with the global
+  detail throttle. Required clean detail `<h1>` (tag/entity cleaned; missing h1
+  is an error) and balanced `span[itemprop=description]` region (nested spans
+  handled; missing region is an error; present-but-empty is allowed as null).
+  JobPosting `<meta itemprop>` fields supply addressLocality/addressRegion/
+  addressCountry, datePosted, hiringOrganization, and optional validThrough;
+  missing/invalid metadata is nonfatal. `a.dialogApplyBtn` href resolves against
+  `base_url` and must be http(s) same-host; missing/invalid yields
+  `apply_url:null`. Mapping: `url=canonical_url=item.url`, `id=item.id`,
+  `title` detail h1 else listing title, `company` hiringOrganization else
+  `"Scotiabank"`, `locations` detail metadata when available else listing label
+  (raw listing label retained; metadata replaces structured subfields and
+  unknown subfields are null), `posted_at` detail datePosted else normalized
+  listing date else null, `closes_at` validThrough only (else null),
+  `work_mode:null`, `description_text` normalized plain text from the
+  description region only (no HTML, scripts, styles or embedded images),
+  `extra:{}`, `detail_complete:true`. `Posting(item)` fallback returns the
+  source-qualified item ID, same URL/canonical URL, company `"Scotiabank"`,
+  nullable title, parsed listing location, normalized listing timestamp, nil
+  apply/closes/work_mode/description, `extra:{}`, and `detail_complete:false`.
+- Anomaly kinds: `search_failed`, `feed_failed`, `invalid_item`.
+
 ## Event contract (v3)
 
 Wire format is compact single-line JSON without HTML escaping, ending with one
@@ -597,6 +688,7 @@ degradation overrides success.
 - `internal/registry`: `Build(cfg) (map[string]source.Provider, error)`.
 - `internal/event`: `Event`, `Posting`, `Location`, `Marshal`, `NormalizeTimestamp`, `NewUUIDv4`, work-mode constants.
 - `internal/rbc`: `Options`, `Provider`, `NewProvider`, client/parsers, `NormalizeReqID`, `ReqIDFromJobURL`, `ExtractDetail`.
+- `internal/scotiabank`: `Options`, `Provider`, `NewProvider`, `NewClient`, search/feed/detail client methods and parsers, `canonicalJobURL`, `parseLocations`, `plainText`.
 - `internal/state`: `Store`, `Open(stateDir)`, `State()`, `Save()`, `Close()`, `State`, `SeenEntry`, `PendingDelivery`, `Meta`, `ProviderMeta`.
 - `internal/deliver`: `WriteAtomic(dir, name, data)`, `Hook(ctx, argv, timeout, stateDir, eventID, path, sha)`, `Alert(ctx, argv, timeout, kind, message)`.
 - `internal/natsdeliver`: `Options`, `Publisher`, `New(opts)`, `Publish(ctx, subject, msgID, payload)`, `Connected()`, `Close()`.
@@ -614,6 +706,12 @@ GET `Accept: text/html`; sitemap GET `Accept: application/xml`. Timeouts
 `request_timeout_seconds`; retries `max_retries` with backoff/Retry-After bounded;
 body caps protect memory. Detail requests serialized with
 `detail_min_interval_ms` throttle per adapter.
+
+HTTP behavior (Scotiabank client): every request `User-Agent: <config.user_agent>`;
+search/detail `Accept: text/html,application/xhtml+xml`; feed
+`Accept: application/rss+xml,application/xml;q=0.9,text/xml;q=0.8`. Timeouts,
+retry/backoff and detail throttle follow the same config bounds; decoded body
+caps are 2 MiB search/detail and 64 MiB streaming feed.
 
 ## Deployment
 
@@ -639,7 +737,7 @@ just test ./internal/source ./internal/registry ./internal/daemon \
   -run 'TestPostingID|TestProviderScopedIDsAndEmitOnce|TestProviderBackfillIndependent' -v
 just test ./internal/config ./internal/daemon \
   -run 'TestLoadValid|TestLoadRejectsInvalid|TestLoadEnv|TestHealthEndpointLifecycle|TestHealthListenFailure' -v
-just test ./internal/event ./internal/rbc ./internal/state ./internal/deliver ./internal/natsdeliver ./internal/notify -v
+just test ./internal/event ./internal/rbc ./internal/scotiabank ./internal/state ./internal/deliver ./internal/natsdeliver ./internal/notify -v
 just notify-test --list
 just notify-test --type anomaly --url http://127.0.0.1:<capture-port>/topic
 ```

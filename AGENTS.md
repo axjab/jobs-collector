@@ -6,9 +6,10 @@ sources through adapters, dedups postings by source-qualified identity
 emits one immutable JSON event per new posting. Delivery is at-least-once with a
 24-hour deadline to either the default local spool + optional hook or the
 optional NATS JetStream sink. Notifications are best-effort over configured
-channels (ntfy is the first implementation). RBC (`type: "rbc"`) is the first
-adapter, not the daemon's domain model. Status: early implementation; contracts
-are authoritative in `docs/SPEC.md`.
+channels (ntfy is the first implementation). RBC (`type: "rbc"`) and
+Scotiabank (`type: "scotiabank"`) are implemented adapters, not the daemon's
+domain model. Status: early implementation; contracts are authoritative in
+`docs/SPEC.md`.
 
 ## Commands
 
@@ -18,7 +19,7 @@ toolchain and daemon binary; use it as the entrypoint.
 ```sh
 just check                  # interface/docs checks, gofmt, go build, go vet, go test
 just build                  # bin/jobs-ingress
-just test                   # go test ./... (or: just test ./internal/rbc -v)
+just test                   # go test ./... (or: just test ./internal/scotiabank -v)
 just run <config>           # foreground loop
 just run once <config>      # one cycle
 just run full <config>      # forced full cycle
@@ -36,7 +37,8 @@ explicit and never part of `just check`.
   `capture-diagram-gif.mjs` (deterministic live-HTML capture of
   `docs/daemon-architecture.html` to `docs/architecture.gif`; needs
   Chrome/Chromium and ffmpeg).
-- `docs/` — specification (`SPEC.md`), task list and checklist.
+- `docs/` — specification (`SPEC.md`), task list and checklist, and provider
+  investigation notes (`PROVIDER_NOTES.md`).
 - `cmd/jobs-ingress/` — CLI flags, signals, exit codes.
 - `cmd/jobs-ingress-notify/` — real notification test command used by
   `just notify-test`.
@@ -48,6 +50,9 @@ explicit and never part of `just check`.
 - `internal/registry/` — explicit source-type switch constructing providers.
 - `internal/rbc/` — RBC adapter (`Options`, `Provider`), HTTP client, parsers
   and RBC-only helpers.
+- `internal/scotiabank/` — Scotiabank SuccessFactors adapter (`Options`,
+  `Provider`), HTTP client with RSS streaming feed, search page and detail
+  enrichment roles, and parsers/helpers.
 - `internal/event/` — generic event JSON shape, timestamp normalization, and
   UUID helper.
 - `internal/state/` — atomic v3 JSON state store with v2 migration and `flock`

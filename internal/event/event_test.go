@@ -101,8 +101,11 @@ func TestNormalizeTimestamp(t *testing.T) {
 		{"2026-12-01T00:00:00Z", new("2026-12-01T00:00:00Z")},
 		{"2026-12-01T12:34:56.789Z", new("2026-12-01T12:34:56.789Z")},
 		{"2026-12-01", new("2026-12-01T00:00:00Z")},
+		{"Dec 30, 2026", new("2026-12-30T00:00:00Z")},
+		{"Thu Dec 03 02:00:00 UTC 2026", new("2026-12-03T02:00:00Z")},
 		{"not-a-date", nil},
 		{"2026-12-01T00:00:00", nil},
+		{"Dec 99, 2026", nil},
 	}
 	for _, tc := range cases {
 		got := NormalizeTimestamp(tc.in)

@@ -42,6 +42,13 @@
           {"name": "keywords-example", "keywords": "analyst"}
         ]
       }
+    },
+    {
+      "id": "scotiabank",
+      "type": "scotiabank",
+      "options": {
+        "base_url": "https://jobs.scotiabank.com"
+      }
     }
   ]
 }
