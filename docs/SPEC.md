@@ -160,6 +160,15 @@ notifications:
       timeout_seconds: 10
 health:
   addr: "127.0.0.1:8080"
+filter:
+  any_of:
+    - field: location
+      contains_any: [ottawa, gatineau]
+    - field: title
+      contains_any: [analyst]
+  exclude_any_of:
+    - field: title
+      contains_any: [manager]
 sources:
   - id: rbc
     type: rbc
@@ -198,11 +207,40 @@ contain `type` (currently only `"ntfy"`), optional `url` (must be an absolute
 enables the default ntfy channel; an explicitly decoded
 `notifications.channels: []` disables notifications.
 
+`filter` is optional; omitting the `filter` key matches every posting and
+preserves current behavior. When present it is a strict mapping with a required
+non-empty `any_of` allowlist and an optional `exclude_any_of` denylist; an
+absent, null, or empty `exclude_any_of` means no exclusions. Each allow or
+exclusion condition is a mapping with
+`field` plus exactly one matcher:
+
+- Text fields `title`, `company`, `description_text`, and `location` require
+  `contains_any`: a non-empty list of non-empty substring tokens (tokens that
+  are empty or whitespace-only are rejected; accepted tokens keep their exact
+  bytes and are lowercased for matching).
+- `work_mode` requires `one_of`: a non-empty list of exact lowercase
+  `onsite`, `hybrid`, or `remote` values.
+
+Unknown keys, unknown fields, both or neither matcher for a condition, empty
+token lists, and unsupported `work_mode` values are rejected with errors naming
+`filter` (`config: filter...`, `config: filter.any_of[i]...`, or
+`config: filter.exclude_any_of[i]...`). An explicitly empty filter (`filter: {}`
+or `filter: null`) and an exclusion-only filter are rejected: a positive
+allowlist stays mandatory so exclusions cannot silently turn into
+allow-everything-then-exclude. A posting matches when **at least one `any_of`
+condition matches and no `exclude_any_of` condition matches** (deny wins over
+allow; conditions within each list are ORed).
+
 After file decoding and before defaults and validation, `config.Load` applies
 environment overrides for any leaf config key whose variable
 `JOBS_COLLECTOR_<UPPER_PATH>` is present, where `<UPPER_PATH>` is the dotted
 YAML/JSON path joined with underscores and upper-cased (group objects such as
-`paths` or `delivery` cannot be overridden as a whole). For example
+`paths` or `delivery` cannot be overridden as a whole; `filter` is the sole
+exception: `JOBS_COLLECTOR_FILTER` holds the complete filter mapping as YAML,
+with JSON accepted because JSON is valid YAML, decoded with the same strict
+schema and validated identically, and `JOBS_COLLECTOR_FILTER_FILE` provides the
+same value from a file. There are no nested filter condition variables such as
+`JOBS_COLLECTOR_FILTER_ANY_OF`). For example
 `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`, `delivery.nats.url` →
 `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
 `JOBS_COLLECTOR_HEALTH_ADDR`. Strings are taken verbatim (an empty
@@ -429,6 +467,59 @@ newline. Key order:
   attempts; `description_text`/`closes_at` are null and fallback list fields are
   used. No later event updates. `is_repost` is not part of v3.
 
+## Posting filter
+
+One daemon-level `filter` decides whether each newly discovered posting becomes
+an event, uniformly across every source and both Fast and Full passes. It is
+evaluated on the final canonical `event.Posting` candidate after the existing
+enrichment attempts: the enriched posting on success, or the provider
+`Posting(item)` fallback when enrichment fails (with `detail_complete:false`).
+Filtering never pre-filters `source.Item`, so detail enrichment still runs for
+unseen postings that will be filtered out.
+
+Evaluation order is allow matching followed by denial checking:
+
+- A posting is allowed only when at least one `any_of` condition matches; if no
+  allow condition matches, it is filtered out even when no exclusion matches.
+- Conditions within each list are ORed. Exclusions are checked only after an
+  allow match succeeds; any matching `exclude_any_of` condition wins over the
+  allow match (deny wins over allow).
+- Text matching (`contains_any`) is Unicode case-insensitive substring via
+  `strings.ToLower` only: no regex, no glob, no accent folding, and accepted
+  tokens are not trimmed. `title`, `company`, and `description_text` test that
+  posting field; null never matches.
+- `location` inspects every location and each non-null `label`, `city`, `region`,
+  and `country` subfield independently with the same substring rule; nil or
+  empty locations never match.
+- `work_mode` compares the exact enum text against `one_of`; null never matches
+  either an allow or an exclusion condition. Work mode is never inferred from
+  description or location. RBC emits `work_mode:null`, so a `work_mode: remote`
+  condition neither allows nor excludes RBC postings; catching RBC remote
+  wording requires an explicit `description_text` filter, which is noisy because
+  it matches untrusted body text.
+- Exclusions over broad text are durable: excluding title `manager` suppresses
+  `Manager & Analyst`, and excluding description `remote` suppresses wording
+  such as "this is not remote".
+
+A non-matching or excluded posting creates no event UUID, `pending_delivery`
+record, spool/NATS delivery, hook call, or notification. It is saved once as
+`seen` with `delivery_status:"filtered"`, empty `event_id`/`detected_at`,
+`detail_complete` from enrichment, and the observed discovery, and logs
+`event_filtered` at info with only `posting_id`, `source`, and `discovery`.
+Later passes skip it like any other seen entry (Full may update `last_seen_at`),
+so it is never re-enriched. Changing the filter configuration does not replay
+already-seen postings, filtered or otherwise. Baseline seeding
+(`polling.backfill_emit:false`) is unchanged: it never enriches, evaluates the
+filter, or emits. An allowed, non-excluded posting keeps today's event bytes,
+state, notification, and delivery behavior unchanged.
+
+For each unseen item in an emitting pass the order is `enrich -> allow/deny
+filter -> capacity gate for an allowed non-excluded item`. Filtered postings do
+not consume outbox capacity: a filtered item is recorded before any outbox-full
+break, while the first allowed posting blocked by a full outbox remains unseen
+and interrupts the pass so a later pass can retry it. Pass-start outbox pause
+behavior is unaffected.
+
 ## Delivery
 
 ### Modes and hook
@@ -498,11 +589,13 @@ Pending records whose stored sink does not match the configured delivery mode
 ### Backpressure and retention
 
 - Outbox caps: `delivery.outbox.max_events` (1000) and `delivery.outbox.max_bytes` (64 MiB) count
-  pending entries and stored event payload bytes. Before discovery passes and
-  before each new emission, if either cap is reached, pause discovery (do not
-  consume unseen items; complete pass metadata is not advanced), continue
-  retries/cleanup, log `outbox_full` with counts, and mark health degraded.
-  Capacity freeing publishes `outbox_resumed`.
+  pending entries and stored event payload bytes. Before discovery passes, and
+  for each unseen item in the order `enrich -> allow/deny filter -> capacity gate
+  for an allowed non-excluded item`, if either cap is reached, pause discovery
+  (do not consume unseen items; complete pass metadata is not advanced),
+  continue retries/cleanup, log `outbox_full` with counts, and mark health
+  degraded. Filtered postings are recorded before the per-item capacity gate and
+  do not consume capacity. Capacity freeing publishes `outbox_resumed`.
 - NATS mode: terminal event files (`delivered`, `expired`, `failed`, not pending)
   older than `delivery.event_retention_seconds` by file mtime are removed during cleanup;
   pending and unknown files are never removed. Cleanup errors log
@@ -566,13 +659,15 @@ timeout 30s; alert failures log `alert_failed` with `kind`, `source`, and
 Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `info|warn|error`, `event`, `message`, plus scalar context. Info events:
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
-`hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
+`event_filtered`, `hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
 `outbox_resumed`, `run_done`. Warning/error events:
 `anomaly`, `invalid_item`, `detail_failed`, `hook_failed`,
 `nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
  `delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
  `notify_failed`, `notify_dropped`, `audit_cleanup_failed`,
  `health_server_failed`, `health_shutdown_failed`.
+`event_filtered` carries exactly `posting_id`, `source`, and `discovery`; it must
+never include posting description text, matched text, or filter tokens.
 Delivery/detail/alert/file failure logs include `error` text; hook stderr is
 capped and NATS errors redact credentials. Never log description text,
 credentials, or full page bodies.
@@ -659,9 +754,26 @@ degradation overrides success.
 }
 ```
 
-- `delivery_status`: `pending`, `delivered`, `expired`, or `failed`.
+- `delivery_status`: `pending`, `delivered`, `expired`, `failed`, or `filtered`.
 - `sink`: `hook` or `nats`. Baseline entries have empty event ID/detected, no
   pending record, `detail_complete:true`, `delivery_status:"delivered"`.
+- Filtered entries (new postings rejected by `filter`) have no pending delivery
+  or event file and use this exact entry shape with empty `event_id` and
+  `detected_at`:
+  ```json
+  {
+    "first_seen_at": "<clock time>",
+    "detected_at": "",
+    "discovery": "<widgets|search|sitemap|feed>",
+    "event_id": "",
+    "detail_complete": "<enrichment result>",
+    "delivery_status": "filtered",
+    "last_seen_at": "<last observed time>"
+  }
+  ```
+  Later passes skip filtered entries like any other seen entry (Full may update
+  `last_seen_at`). An older binary rejects a state file containing `filtered`;
+  v3 key order otherwise stays unchanged.
 - Fresh/load initializes `seen`, `pending_delivery`, and `meta.providers` non-nil.
   Validate every `seen` key and `pending_delivery.posting_id` with
   `source.SplitID`; reject invalid statuses/sinks. State saves atomically (temp in

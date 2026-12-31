@@ -141,6 +141,93 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+func withFilter(raw string) string {
+	return strings.Replace(validConfig, `"sources": [`, `"filter": `+raw+`,"sources": [`, 1)
+}
+
+func TestLoadFilter(t *testing.T) {
+	cfg, err := Load(writeTemp(t, withFilter(`{"any_of":[{"field":"title","contains_any":["ANALYST"]}],"exclude_any_of":[{"field":"work_mode","one_of":["remote"]}]}`)))
+	if err != nil {
+		t.Fatalf("Load filter: %v", err)
+	}
+	if len(cfg.Filter.AnyOf) != 1 || cfg.Filter.AnyOf[0].Field != FilterFieldTitle ||
+		len(cfg.Filter.AnyOf[0].ContainsAny) != 1 || cfg.Filter.AnyOf[0].ContainsAny[0] != "ANALYST" {
+		t.Fatalf("filter any_of = %+v", cfg.Filter.AnyOf)
+	}
+	if len(cfg.Filter.ExcludeAnyOf) != 1 || cfg.Filter.ExcludeAnyOf[0].Field != FilterFieldWorkMode ||
+		len(cfg.Filter.ExcludeAnyOf[0].OneOf) != 1 || cfg.Filter.ExcludeAnyOf[0].OneOf[0] != "remote" {
+		t.Fatalf("filter exclude_any_of = %+v", cfg.Filter.ExcludeAnyOf)
+	}
+
+	for name, raw := range map[string]string{
+		"omitted filter":       `null`,
+		"omitted exclusions":   `{"any_of":[{"field":"title","contains_any":["analyst"]}]}`,
+		"null exclusions":      `{"any_of":[{"field":"title","contains_any":["analyst"]}],"exclude_any_of":null}`,
+		"empty exclusions":     `{"any_of":[{"field":"title","contains_any":["analyst"]}],"exclude_any_of":[]}`,
+		"whitespace token mid": `{"any_of":[{"field":"title","contains_any":[" analyst "]}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			content := validConfig
+			if raw != `null` {
+				content = withFilter(raw)
+			}
+			if _, err := Load(writeTemp(t, content)); err != nil {
+				t.Fatalf("Load %s: %v", name, err)
+			}
+		})
+	}
+	cfg, err = Load(writeTemp(t, validConfig))
+	if err != nil {
+		t.Fatalf("Load omitted filter: %v", err)
+	}
+	if cfg.Filter.AnyOf != nil || cfg.Filter.ExcludeAnyOf != nil {
+		t.Fatalf("omitted filter = %+v", cfg.Filter)
+	}
+}
+
+func TestLoadRejectsInvalidFilter(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"empty object", `{}`},
+		{"null", `null`},
+		{"empty any_of", `{"any_of":[]}`},
+		{"null any_of", `{"any_of":null}`},
+		{"exclusion only", `{"exclude_any_of":[{"field":"title","contains_any":["manager"]}]}`},
+		{"unknown filter key", `{"any_of":[{"field":"title","contains_any":["analyst"]}],"bogus":1}`},
+		{"unknown field", `{"any_of":[{"field":"bogus","contains_any":["x"]}]}`},
+		{"unknown field in exclusion", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"bogus","contains_any":["y"]}]}`},
+		{"unknown condition key", `{"any_of":[{"field":"title","contains_any":["x"],"bogus":1}]}`},
+		{"unknown exclusion condition key", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"title","contains_any":["y"],"bogus":1}]}`},
+		{"both matchers", `{"any_of":[{"field":"title","contains_any":["x"],"one_of":["remote"]}]}`},
+		{"no matcher", `{"any_of":[{"field":"title"}]}`},
+		{"text field with one_of", `{"any_of":[{"field":"title","one_of":["remote"]}]}`},
+		{"work mode with contains_any", `{"any_of":[{"field":"work_mode","contains_any":["remote"]}]}`},
+		{"empty token list", `{"any_of":[{"field":"title","contains_any":[]}]}`},
+		{"empty token", `{"any_of":[{"field":"title","contains_any":[""]}]}`},
+		{"whitespace token", `{"any_of":[{"field":"title","contains_any":["   \t"]}]}`},
+		{"unknown work mode", `{"any_of":[{"field":"work_mode","one_of":["bogus"]}]}`},
+		{"uppercase work mode", `{"any_of":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
+		{"exclusion wrong matcher", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"title","one_of":["remote"]}]}`},
+		{"exclusion work mode wrong matcher", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"work_mode","contains_any":["remote"]}]}`},
+		{"exclusion unknown work mode", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"work_mode","one_of":["bogus"]}]}`},
+		{"exclusion uppercase work mode", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
+		{"exclusion empty token", `{"any_of":[{"field":"title","contains_any":["x"]}],"exclude_any_of":[{"field":"title","contains_any":[""]}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeTemp(t, withFilter(tc.raw)))
+			if err == nil {
+				t.Fatalf("Load succeeded, want error for %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), "filter") {
+				t.Fatalf("error = %q, want it to contain filter", err)
+			}
+		})
+	}
+}
+
 func TestLoadNotifications(t *testing.T) {
 	with := strings.Replace(validConfig, `"count_mismatch": true`,
 		`"count_mismatch": true,`+"\n    "+`"channels": [{"type":"ntfy","url":"http://127.0.0.1:9999/topic","timeout_seconds":7}]`, 1)

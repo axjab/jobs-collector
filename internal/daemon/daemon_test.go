@@ -1343,8 +1343,10 @@ func readInboxEvents(t *testing.T, cfg config.Config) []event.Event {
 }
 
 type fakeProvider struct {
-	items     []source.Item
-	anomalies []source.Anomaly
+	items       []source.Item
+	anomalies   []source.Anomaly
+	enrichCalls int
+	enrichFunc  func(source.Item) (event.Posting, error)
 }
 
 func (f *fakeProvider) Fast(context.Context) source.Result {
@@ -1383,6 +1385,10 @@ func (f *fakeProvider) Posting(item source.Item) event.Posting {
 }
 
 func (f *fakeProvider) Enrich(_ context.Context, item source.Item) (event.Posting, error) {
+	f.enrichCalls++
+	if f.enrichFunc != nil {
+		return f.enrichFunc(item)
+	}
 	p := event.Posting{
 		ID:             "bogus:enrich",
 		URL:            item.URL,

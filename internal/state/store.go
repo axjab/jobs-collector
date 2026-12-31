@@ -18,6 +18,7 @@ const (
 	StatusDelivered = "delivered"
 	StatusExpired   = "expired"
 	StatusFailed    = "failed"
+	StatusFiltered  = "filtered"
 
 	SinkHook = "hook"
 	SinkNATS = "nats"
@@ -264,7 +265,7 @@ func validateState(st *State) error {
 			return fmt.Errorf("state: invalid posting id %q", id)
 		}
 		switch e.DeliveryStatus {
-		case StatusPending, StatusDelivered, StatusExpired, StatusFailed:
+		case StatusPending, StatusDelivered, StatusExpired, StatusFailed, StatusFiltered:
 		default:
 			return fmt.Errorf("state: invalid delivery status %q for %q", e.DeliveryStatus, id)
 		}

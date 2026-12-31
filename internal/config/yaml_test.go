@@ -126,6 +126,65 @@ func TestLoadYAMLValid(t *testing.T) {
 	}
 }
 
+func TestLoadFilterYAML(t *testing.T) {
+	content := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  any_of:
+    - field: location
+      contains_any: [ottawa, gatineau]
+    - field: work_mode
+      one_of: [remote]
+  exclude_any_of:
+    - field: title
+      contains_any: [manager]
+sources:
+`, 1)
+	cfg, err := Load(writeTempYAML(t, ".yaml", content))
+	if err != nil {
+		t.Fatalf("Load YAML filter: %v", err)
+	}
+	if len(cfg.Filter.AnyOf) != 2 ||
+		cfg.Filter.AnyOf[0].Field != FilterFieldLocation ||
+		len(cfg.Filter.AnyOf[0].ContainsAny) != 2 ||
+		cfg.Filter.AnyOf[1].Field != FilterFieldWorkMode ||
+		len(cfg.Filter.AnyOf[1].OneOf) != 1 || cfg.Filter.AnyOf[1].OneOf[0] != "remote" {
+		t.Fatalf("filter any_of = %+v", cfg.Filter.AnyOf)
+	}
+	if len(cfg.Filter.ExcludeAnyOf) != 1 ||
+		cfg.Filter.ExcludeAnyOf[0].Field != FilterFieldTitle ||
+		len(cfg.Filter.ExcludeAnyOf[0].ContainsAny) != 1 ||
+		cfg.Filter.ExcludeAnyOf[0].ContainsAny[0] != "manager" {
+		t.Fatalf("filter exclude_any_of = %+v", cfg.Filter.ExcludeAnyOf)
+	}
+
+	nullEx := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  any_of:
+    - field: title
+      contains_any: [analyst]
+  exclude_any_of: null
+sources:
+`, 1)
+	if _, err := Load(writeTempYAML(t, ".yaml", nullEx)); err != nil {
+		t.Fatalf("Load YAML null exclusions: %v", err)
+	}
+}
+
+func TestYAMLFilterRejectsDuplicateKeys(t *testing.T) {
+	content := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  any_of:
+    - field: title
+      contains_any: [analyst]
+      field: company
+sources:
+`, 1)
+	_, err := Load(writeTempYAML(t, ".yaml", content))
+	if err == nil {
+		t.Fatal("expected duplicate-key error")
+	}
+}
+
 func TestLoadYAMLEnvOverrides(t *testing.T) {
 	t.Setenv(envPrefix+"POLLING_FAST_INTERVAL_SECONDS", "12")
 	t.Setenv(envPrefix+"NOTIFICATIONS_CHANNELS", "[]")
