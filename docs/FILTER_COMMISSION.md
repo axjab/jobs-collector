@@ -55,11 +55,11 @@ Optional top-level `filter`. Omitted = match everything (current behavior).
 ```yaml
 filter:
   include:
-    - { field: location, containing: [ottawa, gatineau] }
-    - { field: work_mode, one_of: [remote] }
-    - { field: title, containing: [analyst] }
+    - { field: location,  containing: [ottawa, gatineau] }
+    - { field: work_mode, one_of:     [remote] }
+    - { field: title,     containing: [analyst] }
   exclude:
-    - { field: title, containing: [manager] }
+    - { field: title,     containing: [manager] }
 ```
 
 - `include` and `exclude` are optional condition lists. With `include`

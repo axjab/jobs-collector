@@ -163,9 +163,9 @@ health:
 filter:
   include:
     - { field: location, containing: [ottawa, gatineau] }
-    - { field: title, containing: [analyst] }
+    - { field: title,    containing: [analyst] }
   exclude:
-    - { field: title, containing: [manager] }
+    - { field: title,    containing: [manager] }
 sources:
   - id: rbc
     type: rbc
