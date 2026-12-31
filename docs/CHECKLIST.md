@@ -35,11 +35,14 @@
   disable; unknown channel types/invalid URLs rejected; posting changes and
   significant events (anomaly, delivery_expired, sink mismatch, event file
   missing, outbox_full, NATS outage/recovery) produce realistic ntfy requests
-  with Title/Priority/Tags/Click headers and no description text; failures log
-  `notify_failed` without changing event/delivery state; queue overflow logs
-  `notify_dropped`; `just notify-test --url <local capture URL> --type <type>`
-  sends a production-formatted sample of each selectable notification type
-  (`--list` enumerates them).
+  with Title/Priority/Tags/Click headers and no description text; anomalies are
+  digested per pass, duplicate anomaly notifications are suppressed for
+  `notify_anomaly_cooldown_seconds` (default 3600), and `count_mismatch` is
+  excluded unless `notify_count_mismatch:true`; failures log `notify_failed`
+  without changing event/delivery state; queue overflow logs `notify_dropped`;
+  `just notify-test --url <local capture URL> --type <type>` sends a
+  production-formatted sample of each selectable notification type (`--list`
+  enumerates them).
 - [ ] Delivery verified: atomic `{event_id}.json` write, sha256, optional hook
   argv `<event_id> <abs path> <sha256>` with `hook_failed`/`hook_ok` logs and
   error fields; retry with same event_id; pending file reconstruction; delivery

@@ -173,6 +173,42 @@ func TestAnomalyMessageAndFields(t *testing.T) {
 	}
 }
 
+func TestAnomalyDigestMessage(t *testing.T) {
+	single := AnomalyDigestMessage("rbc", []AnomalyItem{{
+		Kind:    "count_mismatch",
+		Message: "[rbc] unique sitemap reqIds (1) != widgets totalHits (2)",
+		Fields:  map[string]any{"sitemap_unique": 1, "widgets_total": 2},
+	}})
+	if single.Title != "jobs-ingress anomaly [rbc]: count_mismatch" ||
+		!strings.Contains(single.Body, "widgets_total=2") {
+		t.Fatalf("single digest = %+v", single)
+	}
+
+	digest := AnomalyDigestMessage("rbc", []AnomalyItem{
+		{Kind: "widgets_failed", Message: "[rbc] widgets request failed for slice a",
+			Fields: map[string]any{"kind": "widgets_failed", "slice": "a", "source": "rbc"}},
+		{Kind: "widgets_failed", Message: "[rbc] widgets request failed for slice b",
+			Fields: map[string]any{"kind": "widgets_failed", "slice": "b", "source": "rbc"}},
+	})
+	if digest.Title != "jobs-ingress anomaly [rbc]: widgets_failed (2)" ||
+		digest.Priority != 4 || strings.Join(digest.Tags, ",") != "warning" {
+		t.Fatalf("digest metadata = %+v", digest)
+	}
+	for _, want := range []string{"slice a", "slice b", "slice=a", "slice=b"} {
+		if !strings.Contains(digest.Body, want) {
+			t.Fatalf("digest body missing %q:\n%s", want, digest.Body)
+		}
+	}
+
+	mixed := AnomalyDigestMessage("rbc", []AnomalyItem{
+		{Kind: "widgets_failed", Message: "[rbc] one"},
+		{Kind: "sitemap_fetch_failed", Message: "[rbc] two"},
+	})
+	if mixed.Title != "jobs-ingress anomaly [rbc]: 2 anomalies" {
+		t.Fatalf("mixed digest title = %q", mixed.Title)
+	}
+}
+
 func TestDispatcherDrainsAndReportsErrors(t *testing.T) {
 	var mu sync.Mutex
 	var got []Message

@@ -29,6 +29,8 @@
       "timeout_seconds": 10
     }
   ],
+  "notify_anomaly_cooldown_seconds": 3600,
+  "notify_count_mismatch": false,
   "sources": [
     {
       "id": "rbc",

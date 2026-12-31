@@ -146,6 +146,8 @@ jobs-ingress --config <path> [--once] [--full]
       "timeout_seconds": 10
     }
   ],
+  "notify_anomaly_cooldown_seconds": 3600,
+  "notify_count_mismatch": false,
   "sources": [
     {
       "id": "rbc",
@@ -167,7 +169,8 @@ Defaults for omitted optional delivery fields: `delivery_mode:"spool"`,
 `hook_timeout_seconds:60`, `nats_stream:"JOBS"`,
 `nats_subject_prefix:"jobs.posting"`, `nats_publish_timeout_seconds:5`,
 `notifications:[{"type":"ntfy"}]` (with URL defaulted to
-`https://ntfy.sh/jobs-alert` and timeout 10).
+`https://ntfy.sh/jobs-alert` and timeout 10), `notify_anomaly_cooldown_seconds:3600`,
+and `notify_count_mismatch:false`.
 `hook_cmd` is optional; if non-empty its argv[0] must be non-empty and a local
 spool hook failure retries under the delivery deadline. `alert_cmd` remains
 optional. `delivery_mode` must be `spool` or `nats`. In `nats` mode `nats_url`
@@ -391,6 +394,13 @@ Pending records whose stored sink does not match the configured delivery mode
     never included.
   - Provider anomaly (`AnomalyMessage`): title `jobs-ingress anomaly [source]:
     kind`, body message plus sorted scalar fields, tags `warning`, priority 4.
+    Multiple anomalies from one pass are combined into one digest
+    (`AnomalyDigestMessage`) with title `jobs-ingress anomaly [source]: <kind>
+    (<count>)` or `<count> anomalies`; logs and `alert_cmd` still receive every
+    anomaly. Duplicate anomaly notifications are suppressed per source + kind +
+    slice/sitemap for `notify_anomaly_cooldown_seconds` (default 3600).
+    `count_mismatch` is excluded from notifications unless
+    `notify_count_mismatch:true`; it remains logged and sent to `alert_cmd`.
   - Significant events (`SignificantMessage`): `delivery_expired`,
     `delivery_sink_mismatch`, `event_file_missing`, `outbox_full`,
     `nats_unavailable`, `nats_connected` with scalar fields as body, priority

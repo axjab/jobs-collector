@@ -32,6 +32,8 @@ const validConfig = `{
   "nats_creds_file": "",
   "nats_publish_timeout_seconds": 5,
   "alert_cmd": [],
+  "notify_anomaly_cooldown_seconds": 120,
+  "notify_count_mismatch": true,
   "sources": [
     ` + validSource + `
   ]
@@ -61,6 +63,10 @@ func TestLoadValid(t *testing.T) {
 	}
 	if cfg.HealthAddr != "" {
 		t.Fatalf("omitted health_addr = %q, want empty", cfg.HealthAddr)
+	}
+	if cfg.NotifyAnomalyCooldownSeconds != 120 || !cfg.NotifyCountMismatch {
+		t.Fatalf("unexpected notification policy: cooldown=%d count_mismatch=%v",
+			cfg.NotifyAnomalyCooldownSeconds, cfg.NotifyCountMismatch)
 	}
 	if cfg.DeliveryMode != "spool" || cfg.DeliveryMaxAgeSeconds != 86400 ||
 		cfg.OutboxMaxEvents != 1000 || cfg.OutboxMaxBytes != 67108864 ||
@@ -106,6 +112,9 @@ func TestLoadDefaults(t *testing.T) {
 		cfg.NatsStream != DefaultNatsStream || cfg.NatsSubjectPrefix != DefaultNatsSubjectPrefix ||
 		cfg.NatsPublishTimeoutSeconds != DefaultNatsPublishTimeoutSecs {
 		t.Fatalf("defaults not applied: %+v", cfg)
+	}
+	if cfg.NotifyAnomalyCooldownSeconds != DefaultNotifyAnomalyCooldown || cfg.NotifyCountMismatch {
+		t.Fatalf("notification policy defaults not applied: %+v", cfg)
 	}
 	if len(cfg.Notifications) != 1 || cfg.Notifications[0].Type != "ntfy" ||
 		cfg.Notifications[0].URL != DefaultNtfyURL ||
@@ -190,6 +199,9 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		}},
 		{"negative hook timeout", func(s string) string {
 			return strings.Replace(s, `"hook_timeout_seconds": 60`, `"hook_timeout_seconds": -1`, 1)
+		}},
+		{"negative anomaly cooldown", func(s string) string {
+			return strings.Replace(s, `"notify_anomaly_cooldown_seconds": 120`, `"notify_anomaly_cooldown_seconds": -1`, 1)
 		}},
 		{"empty hook argv0", func(s string) string {
 			return strings.Replace(s, `"hook_cmd": []`, `"hook_cmd": [""]`, 1)

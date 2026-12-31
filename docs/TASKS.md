@@ -15,6 +15,9 @@
   sample notification through production formatting and sender code.
 - Support selecting every notification type in `just notify-test` via `--type`
   or `--list`, with offline tests capturing each realistic request.
+- Digest anomalies per pass, suppress duplicate anomaly notifications for
+  `notify_anomaly_cooldown_seconds` (default 3600), and exclude chronic
+  `count_mismatch` notifications unless `notify_count_mismatch` is enabled.
 - Update config example, docs, tests, and offline coverage.
 
 ## i003 — Event v3 and optional NATS delivery (completed)

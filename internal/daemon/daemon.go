@@ -112,16 +112,17 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	}
 	sort.Strings(sourceIDs)
 	r := &runner{
-		cfg:       cfg,
-		st:        store,
-		providers: providers,
-		sourceIDs: sourceIDs,
-		now:       now,
-		stderr:    stderr,
-		inboxAbs:  inboxAbs,
-		rng:       rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
-		health:    newHealthTracker(now, 2*time.Duration(cfg.FastIntervalSeconds)*time.Second),
-		publisher: pub,
+		cfg:             cfg,
+		st:              store,
+		providers:       providers,
+		sourceIDs:       sourceIDs,
+		now:             now,
+		stderr:          stderr,
+		inboxAbs:        inboxAbs,
+		rng:             rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
+		health:          newHealthTracker(now, 2*time.Duration(cfg.FastIntervalSeconds)*time.Second),
+		publisher:       pub,
+		anomalyNotified: make(map[string]time.Time),
 	}
 	r.startNotifications()
 	defer r.stopNotifications()
@@ -170,20 +171,21 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 }
 
 type runner struct {
-	cfg            config.Config
-	st             *state.Store
-	providers      map[string]source.Provider
-	sourceIDs      []string
-	now            func() time.Time
-	stderr         io.Writer
-	inboxAbs       string
-	rng            *rand.Rand
-	health         *healthTracker
-	publisher      publisher
-	notifier       *notify.Dispatcher
-	logMu          sync.Mutex
-	outboxFullSeen bool
-	natsBroken     bool
+	cfg             config.Config
+	st              *state.Store
+	providers       map[string]source.Provider
+	sourceIDs       []string
+	now             func() time.Time
+	stderr          io.Writer
+	inboxAbs        string
+	rng             *rand.Rand
+	health          *healthTracker
+	publisher       publisher
+	notifier        *notify.Dispatcher
+	logMu           sync.Mutex
+	outboxFullSeen  bool
+	natsBroken      bool
+	anomalyNotified map[string]time.Time
 }
 
 func formatTime(t time.Time) string {
@@ -280,22 +282,86 @@ func (r *runner) log(level, eventName, message string, fields map[string]any) {
 	_, _ = r.stderr.Write(b)
 }
 
-func (r *runner) anomaly(ctx context.Context, sourceID, kind, message string, fields map[string]any) {
-	f := map[string]any{}
-	for k, v := range fields {
-		f[k] = v
-	}
-	f["kind"] = kind
-	f["source"] = sourceID
-	msg := "[" + sourceID + "] " + message
-	r.log("warn", "anomaly", msg, f)
-	r.notifyMessage(notify.AnomalyMessage(sourceID, kind, msg, f))
-	if len(r.cfg.AlertCmd) == 0 {
+type anomalyAlert struct {
+	kind    string
+	message string
+}
+
+func (r *runner) handleAnomalies(ctx context.Context, sourceID string, anomalies []source.Anomaly) {
+	if len(anomalies) == 0 {
 		return
 	}
-	if err := deliver.Alert(ctx, r.cfg.AlertCmd, alertTimeout, kind, msg); err != nil {
-		r.log("warn", "alert_failed", "alert hook failed", map[string]any{"kind": kind, "source": sourceID, "error": err.Error()})
+	notifyItems := make([]notify.AnomalyItem, 0, len(anomalies))
+	alerts := make([]anomalyAlert, 0, len(anomalies))
+	for _, an := range anomalies {
+		if ctx.Err() != nil {
+			return
+		}
+		f := map[string]any{}
+		for k, v := range an.Fields {
+			f[k] = v
+		}
+		f["kind"] = an.Kind
+		f["source"] = sourceID
+		msg := "[" + sourceID + "] " + an.Message
+		r.log("warn", "anomaly", msg, f)
+		if r.shouldNotifyAnomaly(sourceID, an) {
+			notifyItems = append(notifyItems, notify.AnomalyItem{
+				Kind:    an.Kind,
+				Message: msg,
+				Fields:  f,
+			})
+		}
+		if len(r.cfg.AlertCmd) > 0 {
+			alerts = append(alerts, anomalyAlert{kind: an.Kind, message: msg})
+		}
 	}
+	if len(notifyItems) > 0 && ctx.Err() == nil {
+		r.notifyMessage(notify.AnomalyDigestMessage(sourceID, notifyItems))
+	}
+	for _, al := range alerts {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := deliver.Alert(ctx, r.cfg.AlertCmd, alertTimeout, al.kind, al.message); err != nil {
+			r.log("warn", "alert_failed", "alert hook failed", map[string]any{"kind": al.kind, "source": sourceID, "error": err.Error()})
+		}
+	}
+}
+
+func (r *runner) shouldNotifyAnomaly(sourceID string, an source.Anomaly) bool {
+	if an.Kind == "count_mismatch" && !r.cfg.NotifyCountMismatch {
+		return false
+	}
+	cooldownSeconds := r.cfg.NotifyAnomalyCooldownSeconds
+	if cooldownSeconds <= 0 {
+		cooldownSeconds = config.DefaultNotifyAnomalyCooldown
+	}
+	if r.anomalyNotified == nil {
+		r.anomalyNotified = make(map[string]time.Time)
+	}
+	key := anomalyNotificationKey(sourceID, an)
+	now := r.now()
+	if last, ok := r.anomalyNotified[key]; ok &&
+		now.Sub(last) < time.Duration(cooldownSeconds)*time.Second {
+		return false
+	}
+	r.anomalyNotified[key] = now
+	return true
+}
+
+func anomalyNotificationKey(sourceID string, an source.Anomaly) string {
+	key := sourceID + "\x00" + an.Kind
+	for _, field := range []string{"slice", "sitemap"} {
+		v, ok := an.Fields[field]
+		if !ok || v == nil {
+			continue
+		}
+		if s := fmt.Sprint(v); s != "" {
+			key += "\x00" + field + "=" + s
+		}
+	}
+	return key
 }
 
 func (r *runner) providerMeta(id string) state.ProviderMeta {
@@ -485,12 +551,7 @@ func (r *runner) fullPass(ctx context.Context, sourceID string) error {
 	}
 	now := r.now()
 	nowStr := formatTime(now)
-	for _, an := range res.Anomalies {
-		if ctx.Err() != nil {
-			return nil
-		}
-		r.anomaly(ctx, sourceID, an.Kind, an.Message, an.Fields)
-	}
+	r.handleAnomalies(ctx, sourceID, res.Anomalies)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -593,12 +654,7 @@ func (r *runner) fastPass(ctx context.Context, sourceID string) error {
 	}
 	now := r.now()
 	nowStr := formatTime(now)
-	for _, an := range res.Anomalies {
-		if ctx.Err() != nil {
-			return nil
-		}
-		r.anomaly(ctx, sourceID, an.Kind, an.Message, an.Fields)
-	}
+	r.handleAnomalies(ctx, sourceID, res.Anomalies)
 	if ctx.Err() != nil {
 		return nil
 	}

@@ -185,6 +185,62 @@ func AnomalyMessage(sourceID, kind, message string, fields map[string]any) Messa
 	}
 }
 
+// AnomalyItem is one anomaly entry inside a pass digest.
+type AnomalyItem struct {
+	Kind    string
+	Message string
+	Fields  map[string]any
+}
+
+// AnomalyDigestMessage formats all unsuppressed anomalies from one daemon pass
+// as a single notification. A single anomaly keeps the existing per-anomaly
+// title and body shape.
+func AnomalyDigestMessage(sourceID string, items []AnomalyItem) Message {
+	if len(items) == 0 {
+		return Message{Kind: "anomaly"}
+	}
+	if len(items) == 1 {
+		it := items[0]
+		return AnomalyMessage(sourceID, it.Kind, it.Message, it.Fields)
+	}
+	titleKind := fmt.Sprintf("%d anomalies", len(items))
+	if items[0].Kind != "" {
+		sameKind := true
+		for _, it := range items[1:] {
+			if it.Kind != items[0].Kind {
+				sameKind = false
+				break
+			}
+		}
+		if sameKind {
+			titleKind = fmt.Sprintf("%s (%d)", plainString(items[0].Kind), len(items))
+		}
+	}
+	title := "jobs-ingress anomaly"
+	if sourceID != "" {
+		title += " [" + plainString(sourceID) + "]"
+	}
+	title += ": " + titleKind
+	var body strings.Builder
+	for i, it := range items {
+		if i > 0 {
+			body.WriteString("\n\n")
+		}
+		body.WriteString(plainString(it.Message))
+		if kv := FieldsBody(it.Fields); kv != "" {
+			body.WriteString("\n")
+			body.WriteString(kv)
+		}
+	}
+	return Message{
+		Kind:     "anomaly",
+		Title:    title,
+		Body:     plainBody(body.String()),
+		Tags:     []string{"warning"},
+		Priority: 4,
+	}
+}
+
 // SignificantMessage formats a daemon lifecycle/failure notification.
 func SignificantMessage(kind, title, body string, priority int, tags ...string) Message {
 	if priority < 1 || priority > 5 {

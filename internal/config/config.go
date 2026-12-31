@@ -30,6 +30,7 @@ const (
 	DefaultNtfySlug                = "jobs-alert"
 	DefaultNtfyURL                 = "https://ntfy.sh/" + DefaultNtfySlug
 	DefaultNotificationTimeoutSecs = 10
+	DefaultNotifyAnomalyCooldown   = 3600
 )
 
 // NotificationConfig selects one notification channel. Only type "ntfy" is
@@ -50,31 +51,33 @@ type SourceConfig struct {
 // Config is the daemon configuration loaded from JSON. Unknown fields are
 // rejected.
 type Config struct {
-	StateDir                  string               `json:"state_dir"`
-	InboxDir                  string               `json:"inbox_dir"`
-	UserAgent                 string               `json:"user_agent"`
-	FastIntervalSeconds       int                  `json:"fast_interval_seconds"`
-	FullIntervalSeconds       int                  `json:"full_interval_seconds"`
-	RequestTimeoutSeconds     int                  `json:"request_timeout_seconds"`
-	MaxRetries                int                  `json:"max_retries"`
-	DetailMinIntervalMS       int                  `json:"detail_min_interval_ms"`
-	BackfillEmit              bool                 `json:"backfill_emit"`
-	DeliveryMode              string               `json:"delivery_mode"`
-	DeliveryMaxAgeSeconds     int                  `json:"delivery_max_age_seconds"`
-	OutboxMaxEvents           int                  `json:"outbox_max_events"`
-	OutboxMaxBytes            int64                `json:"outbox_max_bytes"`
-	EventRetentionSeconds     int                  `json:"event_retention_seconds"`
-	HookTimeoutSeconds        int                  `json:"hook_timeout_seconds"`
-	HookCmd                   []string             `json:"hook_cmd"`
-	NatsURL                   string               `json:"nats_url"`
-	NatsStream                string               `json:"nats_stream"`
-	NatsSubjectPrefix         string               `json:"nats_subject_prefix"`
-	NatsCredsFile             string               `json:"nats_creds_file"`
-	NatsPublishTimeoutSeconds int                  `json:"nats_publish_timeout_seconds"`
-	AlertCmd                  []string             `json:"alert_cmd"`
-	HealthAddr                string               `json:"health_addr"`
-	Notifications             []NotificationConfig `json:"notifications"`
-	Sources                   []SourceConfig       `json:"sources"`
+	StateDir                     string               `json:"state_dir"`
+	InboxDir                     string               `json:"inbox_dir"`
+	UserAgent                    string               `json:"user_agent"`
+	FastIntervalSeconds          int                  `json:"fast_interval_seconds"`
+	FullIntervalSeconds          int                  `json:"full_interval_seconds"`
+	RequestTimeoutSeconds        int                  `json:"request_timeout_seconds"`
+	MaxRetries                   int                  `json:"max_retries"`
+	DetailMinIntervalMS          int                  `json:"detail_min_interval_ms"`
+	BackfillEmit                 bool                 `json:"backfill_emit"`
+	DeliveryMode                 string               `json:"delivery_mode"`
+	DeliveryMaxAgeSeconds        int                  `json:"delivery_max_age_seconds"`
+	OutboxMaxEvents              int                  `json:"outbox_max_events"`
+	OutboxMaxBytes               int64                `json:"outbox_max_bytes"`
+	EventRetentionSeconds        int                  `json:"event_retention_seconds"`
+	HookTimeoutSeconds           int                  `json:"hook_timeout_seconds"`
+	HookCmd                      []string             `json:"hook_cmd"`
+	NatsURL                      string               `json:"nats_url"`
+	NatsStream                   string               `json:"nats_stream"`
+	NatsSubjectPrefix            string               `json:"nats_subject_prefix"`
+	NatsCredsFile                string               `json:"nats_creds_file"`
+	NatsPublishTimeoutSeconds    int                  `json:"nats_publish_timeout_seconds"`
+	AlertCmd                     []string             `json:"alert_cmd"`
+	HealthAddr                   string               `json:"health_addr"`
+	Notifications                []NotificationConfig `json:"notifications"`
+	NotifyAnomalyCooldownSeconds int                  `json:"notify_anomaly_cooldown_seconds"`
+	NotifyCountMismatch          bool                 `json:"notify_count_mismatch"`
+	Sources                      []SourceConfig       `json:"sources"`
 }
 
 // Load reads and validates a JSON config file.
@@ -133,6 +136,9 @@ func (cfg *Config) applyDefaults() {
 	}
 	if cfg.Notifications == nil {
 		cfg.Notifications = []NotificationConfig{{Type: "ntfy"}}
+	}
+	if cfg.NotifyAnomalyCooldownSeconds == 0 {
+		cfg.NotifyAnomalyCooldownSeconds = DefaultNotifyAnomalyCooldown
 	}
 	for i := range cfg.Notifications {
 		n := &cfg.Notifications[i]
@@ -217,6 +223,9 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.NatsPublishTimeoutSeconds < 1 {
 		return errors.New("config: nats_publish_timeout_seconds must be >= 1")
+	}
+	if cfg.NotifyAnomalyCooldownSeconds < 1 {
+		return errors.New("config: notify_anomaly_cooldown_seconds must be >= 1")
 	}
 	for i, n := range cfg.Notifications {
 		if n.Type != "ntfy" {

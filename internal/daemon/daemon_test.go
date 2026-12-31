@@ -1288,6 +1288,10 @@ func TestConfigExampleValid(t *testing.T) {
 		cfg.Notifications[0].TimeoutSeconds != 10 {
 		t.Fatalf("unexpected example notifications: %+v", cfg.Notifications)
 	}
+	if cfg.NotifyAnomalyCooldownSeconds != config.DefaultNotifyAnomalyCooldown || cfg.NotifyCountMismatch {
+		t.Fatalf("unexpected example notification policy: cooldown=%d count_mismatch=%v",
+			cfg.NotifyAnomalyCooldownSeconds, cfg.NotifyCountMismatch)
+	}
 	if len(cfg.Sources) != 1 || cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" {
 		t.Fatalf("unexpected example config sources: %+v", cfg)
 	}

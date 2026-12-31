@@ -65,7 +65,11 @@ path, `--url`, and `--type`) to send a real sample notification through the same
 formatter and HTTP sender used by the daemon. `--list` prints the selectable
 types: `event_emitted`, `event_emitted-degraded`, `anomaly`,
 `nats_unavailable`, `nats_connected`, `outbox_full`, `delivery_expired`,
-`delivery_sink_mismatch`, and `event_file_missing`.
+`delivery_sink_mismatch`, and `event_file_missing`. Anomalies from one pass are
+digested into one notification, duplicate anomaly notifications are suppressed
+for one hour (`notify_anomaly_cooldown_seconds`), and the recurring
+`count_mismatch` warning is notification-silent unless `notify_count_mismatch`
+is set to `true`.
 
 ## Development
 
