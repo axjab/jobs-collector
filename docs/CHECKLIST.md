@@ -70,12 +70,16 @@
 - [x] Malformed adapter config CLI check leaves no state/inbox dirs; v1 state CLI
   check exits 1 with unchanged bytes; operability audit passes.
 - [x] Config environment overrides verified: `JOBS_COLLECTOR_<UPPER_JSON_KEY>`
-  applies after JSON decode and before defaults/validation; strings, base-10
+  applies after file decoding and before defaults/validation; strings, base-10
   integers, booleans, JSON list values (including `null` clearing), and `_FILE`
   companions override file values; empty `_FILE` paths, unreadable files, and
   `VAR`/`VAR_FILE` conflicts fail naming the variable; unknown variables are
   ignored; `--config` remains required; `just notify-test <config>` inherits
   overrides through `config.Load`.
+- [x] YAML config loading verified: lowercase `.yaml`/`.yml` suffixes decode as
+  strict YAML (single document, unique keys, string mapping keys) through the
+  shared JSON schema with unknown-field rejection; `.json` remains supported;
+  unsupported or uppercase suffixes are rejected by `config.Load`.
 - [x] Docs (`SPEC.md`, `AGENTS.md`, `README.md`, `TASKS.md`) updated; example
   config targets `/var/lib/jobs-ingress` and validates through `registry.Build`.
 - [x] Scotiabank adapter verified: strict `base_url`; bounded one-page search

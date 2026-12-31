@@ -83,8 +83,9 @@ type Config struct {
 
 // Load reads a strict YAML or JSON config file, applies JOBS_COLLECTOR_*
 // environment overrides, applies defaults, and validates the resulting config.
-// The file format is selected by lowercase extension: .yaml and .yml decode as
-// YAML, .json decodes as JSON, and any other extension is rejected.
+// The file format is selected by case-sensitive lowercase extension: .yaml and
+// .yml decode as YAML, .json decodes as JSON, and any other extension
+// (including uppercase) is rejected.
 func Load(path string) (Config, error) {
 	var cfg Config
 	ext := filepath.Ext(path)

@@ -52,8 +52,9 @@ just run once config.yaml
 ```
 
 Configuration files use `.yaml` or `.yml` as the canonical YAML format; `.json`
-remains accepted for compatibility. The format is selected by lowercase
-filename suffix, and any other suffix (including none) is rejected.
+remains accepted for compatibility. The format is selected by a case-sensitive
+filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
+any other suffix (including uppercase or none) is rejected.
 `config.example.yaml` targets `/var/lib/jobs-ingress`; for a non-root local run,
 point `state_dir` and `inbox_dir` at a writable directory. The daemon writes
 only inside those two directories. The default `delivery_mode: "spool"` writes

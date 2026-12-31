@@ -210,21 +210,23 @@ func TestLoadYAMLRejectsInvalid(t *testing.T) {
 }
 
 func TestLoadRejectsUnsupportedExtension(t *testing.T) {
-	dir := t.TempDir()
-	tomlPath := filepath.Join(dir, "config.toml")
-	if err := os.WriteFile(tomlPath, []byte(""), 0600); err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		filename string
+		wantErr  string
+	}{
+		{"config.toml", `config: unsupported config file extension ".toml" (want .json, .yaml, or .yml)`},
+		{"config", `config: unsupported config file extension "" (want .json, .yaml, or .yml)`},
+		{"config.YAML", `config: unsupported config file extension ".YAML" (want .json, .yaml, or .yml)`},
 	}
-	if _, err := Load(tomlPath); err == nil ||
-		err.Error() != `config: unsupported config file extension ".toml" (want .json, .yaml, or .yml)` {
-		t.Fatalf("Load config.toml error = %v", err)
-	}
-	noExtPath := filepath.Join(dir, "config")
-	if err := os.WriteFile(noExtPath, []byte(""), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(noExtPath); err == nil ||
-		err.Error() != `config: unsupported config file extension "" (want .json, .yaml, or .yml)` {
-		t.Fatalf("Load config error = %v", err)
+	for _, tc := range cases {
+		t.Run(tc.filename, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), tc.filename)
+			if err := os.WriteFile(p, []byte(""), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(p); err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("Load %s error = %v, want %q", tc.filename, err, tc.wantErr)
+			}
+		})
 	}
 }

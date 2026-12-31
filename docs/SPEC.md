@@ -113,9 +113,10 @@ jobs-ingress --config <path> [--once] [--full]
 ## Config (YAML with JSON compatibility, `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
 
 YAML is the canonical configuration format. `config.Load` selects the format
-by lowercase filename suffix: `.yaml` and `.yml` decode as strict YAML (exactly
-one document, unique mapping keys), `.json` remains accepted and decodes as
-strict JSON, and any other suffix (including none) is rejected with
+by a case-sensitive filename suffix: only lowercase `.yaml`, `.yml`, and
+`.json` are accepted. `.yaml` and `.yml` decode as strict YAML (exactly one
+document, unique mapping keys), `.json` remains accepted and decodes as strict
+JSON, and any other suffix (including uppercase or none) is rejected with
 `config: unsupported config file extension ...`. Both formats reject unknown
 fields and trailing data and share the same schema and defaults.
 
