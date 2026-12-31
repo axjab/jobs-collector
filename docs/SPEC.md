@@ -799,7 +799,11 @@ degradation overrides success.
 3. **Emit new posting:** call `Enrich` up to 3 total attempts. On success use
    enriched posting; on failure log `detail_failed` with attempts/error and use
    `Posting(item)` fallback; daemon sets `posting.ID` and
-   `posting.DetailComplete`. Build final event bytes/sha; save seen + pending
+   `posting.DetailComplete`. Evaluate the posting filter on that final canonical
+   posting: a non-match saves seen with `delivery_status:"filtered"` and logs
+   `event_filtered` without creating event, pending, delivery, or notification.
+   For an allowed posting check outbox capacity (if full, leave it unseen and
+   interrupt the pass). Then build final event bytes/sha; save seen + pending
    delivery state; write event file atomically; log `event_emitted`; attempt
    delivery immediately. No later enrichment update exists.
 4. **Pending deliveries:** process due or expired entries sorted by event ID;
@@ -815,7 +819,8 @@ degradation overrides success.
 
 ## Package interfaces
 
-- `internal/config`: `Config`, `SourceConfig`, `Load(path) (Config, error)`, defaults and validation.
+- `internal/config`: `Config`, `SourceConfig`, `FilterConfig`, `FilterCondition`, `Load(path) (Config, error)`, defaults and validation.
+- `internal/filter`: `Matcher`, `New(config.FilterConfig)`, `(*Matcher).Matches(event.Posting) bool`.
 - `internal/source`: `PostingID`, `SplitID`, `HTTPSettings`, `Item`, `Anomaly`, `Result`, `Provider`.
 - `internal/registry`: `Build(cfg) (map[string]source.Provider, error)`.
 - `internal/event`: `Event`, `Posting`, `Location`, `Marshal`, `NormalizeTimestamp`, `NewUUIDv4`, work-mode constants.
@@ -852,7 +857,9 @@ Checked-in `config.example.yaml` targets
 `paths.inbox_dir: "/home/forge/src/jobs-collector/tmp/inbox"`, `delivery.mode: "nats"`,
 `delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
 `health.addr: "127.0.0.1:8080"`, `notifications.channels: [{"type":"ntfy"}]` targeting
-`https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The default delivery
+`https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The optional
+`filter` block is commented out so quick-start copies emit all postings; uncommenting it
+enables the Posting filter rules above. The default delivery
 mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
 Future systemd deploy artifact name is `jobs-collector.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.

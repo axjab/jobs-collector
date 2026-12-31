@@ -96,6 +96,11 @@ Decisions to make in the config:
   `paths.inbox_dir: "/var/lib/jobs-collector/inbox"` for the system install.
 - **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
   and `keywords`/`selected_fields` are adapter options.
+- **Filter:** `config.example.yaml` leaves the optional posting `filter`
+  commented out, so every discovered posting emits. Uncomment/edit
+  `filter.include` and `filter.exclude` to restrict emitted events; non-matching
+  and excluded postings are recorded filtered and never notified. See
+  `docs/SPEC.md` Posting filter.
 - **Notifications:** the example sends to the public ntfy topic
   `https://ntfy.sh/jobs-alert`. Change it to a private topic you control, or set
   `notifications.channels: []` to disable them. Notifications are best-effort
@@ -111,11 +116,13 @@ Decisions to make in the config:
   validates the config before creating or touching state/inbox paths, so a bad
   config has no side effects.
 
-Secrets and overrides: any leaf key can be set via
+Secrets and overrides: any leaf key except `filter` can be set via
 `JOBS_COLLECTOR_<UPPER_PATH>` where `<UPPER_PATH>` is the dotted config path
 upper-cased with underscores (e.g. `JOBS_COLLECTOR_DELIVERY_NATS_URL`,
-`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS` as a JSON array). To keep secrets out of
-the environment, set the `_FILE` companion (e.g.
+`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS` as a JSON array). Override the whole
+`filter` mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML)
+or `JOBS_COLLECTOR_FILTER_FILE`; nested filter variables are not supported. To
+keep secrets out of the environment, set the `_FILE` companion (e.g.
 `JOBS_COLLECTOR_DELIVERY_NATS_URL_FILE`,
 `JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS_FILE`) pointing to a file readable by the
 service user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The

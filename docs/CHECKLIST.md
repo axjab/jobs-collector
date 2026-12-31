@@ -73,7 +73,9 @@
   (dotted config path upper-cased with dots as underscores) applies after file
   decoding and before defaults/validation; strings, base-10 integers, booleans,
   JSON list values (including `null` clearing), and `_FILE` companions override
-  file values; empty `_FILE` paths, unreadable files, and `VAR`/`VAR_FILE`
+  file values; `filter` is the sole whole-map exception via
+  `JOBS_COLLECTOR_FILTER`/`_FILE` (YAML, JSON valid) with no nested condition
+  variables; empty `_FILE` paths, unreadable files, and `VAR`/`VAR_FILE`
   conflicts fail naming the variable; unknown and legacy flat variables are
   ignored; `--config` remains required; `just notify-test <config>` inherits
   overrides through `config.Load`.

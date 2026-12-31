@@ -333,6 +333,44 @@ func TestFilterUsesFallbackPosting(t *testing.T) {
 	}
 }
 
+func TestFilterRejectsFallbackPosting(t *testing.T) {
+	clock := newFakeClock()
+	cfg := testConfig(t, "https://example.invalid")
+	cfg.Sources = fakeSources("alpha")
+	cfg.Polling.BackfillEmit = true
+	cfg.Filter = titleFilter([]string{"analyst"}, nil)
+	hookScript, _, hookLog, _ := makeHookScripts(t)
+	cfg.Delivery.Hook.Cmd = []string{hookScript}
+	provider := &fakeProvider{
+		items: []source.Item{{ExternalID: "1", URL: "https://example.test/job/1", Title: "Infrastructure Engineer"}},
+		enrichFunc: func(source.Item) (event.Posting, error) {
+			return event.Posting{}, errors.New("detail unavailable")
+		},
+	}
+	providers := map[string]source.Provider{"alpha": provider}
+	seedState(t, cfg, nil)
+
+	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
+	if provider.enrichCalls != 3 {
+		t.Fatalf("enrichCalls = %d, want 3", provider.enrichCalls)
+	}
+	if got := len(inboxFiles(t, cfg)); got != 0 {
+		t.Fatalf("inbox files = %d, want 0", got)
+	}
+	if got := len(readHookCalls(t, hookLog)); got != 0 {
+		t.Fatalf("hook calls = %d, want 0", got)
+	}
+	st := readStateFile(t, cfg)
+	se, ok := st.Seen["alpha:1"]
+	if !ok || se.DeliveryStatus != state.StatusFiltered || se.EventID != "" ||
+		se.DetectedAt != "" || se.DetailComplete || se.Discovery != "widgets" {
+		t.Fatalf("fallback filtered seen entry = %+v (found=%v)", se, ok)
+	}
+	if !strings.Contains(logs, `"event":"event_filtered"`) {
+		t.Fatalf("missing event_filtered log: %s", logs)
+	}
+}
+
 func TestFilterPrecedesPerPostingOutboxGate(t *testing.T) {
 	clock := newFakeClock()
 	cfg := testConfig(t, "https://example.invalid")

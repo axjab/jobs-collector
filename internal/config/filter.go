@@ -20,9 +20,9 @@ const (
 // optional: an empty or omitted include list allows every posting, an empty or
 // omitted exclude list excludes nothing, and exclusions win over includes.
 type FilterConfig struct {
-	Include []FilterCondition `json:"include"`
-	Exclude []FilterCondition `json:"exclude,omitempty"`
-	set     bool
+	Include  []FilterCondition `json:"include"`
+	Exclude  []FilterCondition `json:"exclude,omitempty"`
+	explicit bool
 }
 
 // FilterCondition is one allow or exclusion predicate. Text fields use
@@ -37,7 +37,7 @@ type FilterCondition struct {
 // null and empty objects, so startup can warn about an empty filter.
 func (f *FilterConfig) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		*f = FilterConfig{set: true}
+		*f = FilterConfig{explicit: true}
 		return nil
 	}
 	type plain FilterConfig
@@ -46,14 +46,14 @@ func (f *FilterConfig) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("filter: %w", err)
 	}
 	*f = FilterConfig(p)
-	f.set = true
+	f.explicit = true
 	return nil
 }
 
 // ExplicitlyEmpty reports whether a filter block was supplied without any
 // include or exclude conditions. An omitted filter returns false.
 func (f FilterConfig) ExplicitlyEmpty() bool {
-	return f.set && len(f.Include) == 0 && len(f.Exclude) == 0
+	return f.explicit && len(f.Include) == 0 && len(f.Exclude) == 0
 }
 
 func (f FilterConfig) validate() error {

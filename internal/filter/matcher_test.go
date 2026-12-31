@@ -45,11 +45,19 @@ func TestMatches(t *testing.T) {
 			want:    false,
 		},
 		{
-			name: "case insensitive unicode lowercase title",
+			name: "case insensitive title",
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "director")},
 			},
 			posting: title("DIRECTOR, Transaction Services"),
+			want:    true,
+		},
+		{
+			name: "unicode lowercase title",
+			filter: config.FilterConfig{
+				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "société")},
+			},
+			posting: title("SOCIÉTÉ ANALYSTE"),
 			want:    true,
 		},
 		{

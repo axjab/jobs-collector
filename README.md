@@ -81,15 +81,23 @@ for one hour (`notifications.anomaly_cooldown_seconds`), and the recurring
 `count_mismatch` warning is notification-silent unless
 `notifications.count_mismatch` is set to `true`.
 
+Optional posting filtering is configured under `filter` with `include` and
+`exclude` condition lists using `field` plus `containing` for text fields or
+`one_of` for `work_mode`; exclusions win over includes. It is commented out in
+`config.example.yaml`; see `docs/SPEC.md` Posting filter.
+
 Every leaf config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become
 underscores): `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`,
 `delivery.nats.url` → `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
-`JOBS_COLLECTOR_HEALTH_ADDR`. Environment values take precedence over the config
-file and are validated on load; an empty value disables `health.addr`. List
-fields (`delivery.hook.cmd`, `notifications.alert_cmd`,
-`notifications.channels`, `sources`) still take JSON arrays (or `null` to clear)
-regardless of the config file format, for example
+`JOBS_COLLECTOR_HEALTH_ADDR`. `filter` is the sole exception: override the whole
+mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML), or
+`JOBS_COLLECTOR_FILTER_FILE`; nested variables such as
+`JOBS_COLLECTOR_FILTER_INCLUDE` are not supported. Environment values take
+precedence over the config file and are validated on load; an empty value
+disables `health.addr`. List fields (`delivery.hook.cmd`,
+`notifications.alert_cmd`, `notifications.channels`, `sources`) still take JSON
+arrays (or `null` to clear) regardless of the config file format, for example
 `JOBS_COLLECTOR_DELIVERY_HOOK_CMD='["/usr/local/bin/notify"]'`. Legacy flat
 variable names are ignored like other unrelated `JOBS_COLLECTOR_*` variables,
 and `--config` remains required.

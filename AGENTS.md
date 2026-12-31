@@ -44,8 +44,10 @@ explicit and never part of `just check`.
 - `cmd/jobs-collector-notify/` — real notification test command used by
   `just notify-test`.
 - `internal/config/` — strict YAML/JSON config loading/validation (`sources`,
-  delivery, hook, NATS, notifications and retention settings) plus
-  `JOBS_COLLECTOR_*` env overrides.
+  delivery, hook, NATS, notifications, retention and posting-filter settings)
+  plus `JOBS_COLLECTOR_*` env overrides.
+- `internal/filter/` — compiled posting filter matcher (`New(config.FilterConfig)`,
+  `(*Matcher).Matches(event.Posting)`).
 - `internal/source/` — source identity (`PostingID`, `SplitID`), `HTTPSettings`
   and the `Provider` adapter contract.
 - `internal/registry/` — explicit source-type switch constructing providers.
@@ -63,8 +65,9 @@ explicit and never part of `just check`.
 - `internal/notify/` — channel-neutral notifications, ntfy HTTP sender, message
   formatting, and bounded best-effort dispatcher.
 - `internal/daemon/` — orchestration: per-provider full/fast passes, backfill,
-  final event emission, bounded delivery outbox, retention cleanup, optional
-  notifications, and optional `/health` endpoint.
+  canonical posting filter evaluation, final event emission, bounded delivery
+  outbox, retention cleanup, optional notifications, and optional `/health`
+  endpoint.
 - `internal/termui/` — inline terminal log presenter (human-readable TTY
   presentation only; non-TTY output stays JSON).
 - `testdata/` — fixtures only; never add secrets or postings.

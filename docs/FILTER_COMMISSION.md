@@ -1,5 +1,11 @@
 # Commission — provider-neutral posting filter
 
+> Implementation amendment (approved during PR #4): filter keys are
+> `include`/`exclude` with `containing`/`one_of`; empty filters are valid
+> match-all with a `filter_empty` warning; exclusion-only filters allow all
+> non-excluded postings; filtered postings are evaluated before the per-item
+> outbox capacity gate.
+
 ## Goal
 
 Add one daemon-level filter that decides which newly discovered postings become
