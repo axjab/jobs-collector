@@ -1,4 +1,4 @@
-module jobsingress
+module jobscollector
 
 go 1.26.0
 

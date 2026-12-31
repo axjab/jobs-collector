@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"jobsingress/internal/event"
+	"jobscollector/internal/event"
 )
 
 var slugRunRE = regexp.MustCompile(`[^A-Za-z0-9]+`)

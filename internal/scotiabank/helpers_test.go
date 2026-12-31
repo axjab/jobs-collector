@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"jobsingress/internal/event"
-	"jobsingress/internal/source"
+	"jobscollector/internal/event"
+	"jobscollector/internal/source"
 )
 
 func mustURL(t *testing.T, raw string) *url.URL {

@@ -3,10 +3,10 @@ package registry
 import (
 	"fmt"
 
-	"jobsingress/internal/config"
-	"jobsingress/internal/rbc"
-	"jobsingress/internal/scotiabank"
-	"jobsingress/internal/source"
+	"jobscollector/internal/config"
+	"jobscollector/internal/rbc"
+	"jobscollector/internal/scotiabank"
+	"jobscollector/internal/source"
 )
 
 // Build constructs every configured source provider from its adapter options.

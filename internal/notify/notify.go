@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"jobsingress/internal/event"
+	"jobscollector/internal/event"
 )
 
 // Message is the channel-neutral notification description.
@@ -165,7 +165,7 @@ func PostingMessage(e event.Event) Message {
 
 // AnomalyMessage formats a provider anomaly notification.
 func AnomalyMessage(sourceID, kind, message string, fields map[string]any) Message {
-	title := "jobs-ingress anomaly"
+	title := "jobs-collector anomaly"
 	if sourceID != "" {
 		title += " [" + plainString(sourceID) + "]"
 	}
@@ -216,7 +216,7 @@ func AnomalyDigestMessage(sourceID string, items []AnomalyItem) Message {
 			titleKind = fmt.Sprintf("%s (%d)", plainString(items[0].Kind), len(items))
 		}
 	}
-	title := "jobs-ingress anomaly"
+	title := "jobs-collector anomaly"
 	if sourceID != "" {
 		title += " [" + plainString(sourceID) + "]"
 	}

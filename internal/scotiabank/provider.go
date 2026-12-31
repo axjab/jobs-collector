@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"strings"
 
-	"jobsingress/internal/event"
-	"jobsingress/internal/source"
+	"jobscollector/internal/event"
+	"jobscollector/internal/source"
 )
 
 // Options is the Scotiabank adapter configuration decoded from source options.

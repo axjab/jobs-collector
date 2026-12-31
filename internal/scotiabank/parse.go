@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"jobsingress/internal/source"
+	"jobscollector/internal/source"
 )
 
 var (

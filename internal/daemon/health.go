@@ -52,7 +52,7 @@ type healthResponse struct {
 	Delivery      *healthDelivery `json:"delivery,omitempty"`
 }
 
-const healthIndexText = "jobs-ingress\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
+const healthIndexText = "jobs-collector\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
 
 func serveHealthIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

@@ -1,8 +1,8 @@
-# SPEC — jobs-ingress (iteration i003)
+# SPEC — jobs-collector (iteration i003)
 
 ## Goal
 
-`jobs-ingress`: a provider-neutral Go daemon that watches configured job sources
+`jobs-collector`: a provider-neutral Go daemon that watches configured job sources
 through small Go adapters, dedups postings by source-qualified identity in a
 persistent v3 state file, performs bounded detail enrichment, and emits one
 immutable event per new posting. Delivery is at-least-once with a configurable
@@ -91,7 +91,7 @@ and provider-specific scraping languages.
 ## CLI
 
 ```text
-jobs-ingress --config <path> [--once] [--full]
+jobs-collector --config <path> [--once] [--full]
 ```
 
 - `--config` required; `--full` only with `--once`.
@@ -121,8 +121,8 @@ JSON, and any other suffix (including uppercase or none) is rejected with
 fields and trailing data and share the same schema and defaults.
 
 ```yaml
-state_dir: /var/lib/jobs-ingress
-inbox_dir: /var/lib/jobs-ingress/inbox
+state_dir: /var/lib/jobs-collector
+inbox_dir: /var/lib/jobs-collector/inbox
 user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 fast_interval_seconds: 45
 full_interval_seconds: 3600
@@ -507,10 +507,10 @@ Pending records whose stored sink does not match the configured delivery mode
     posting ID/event ID/detail completeness; tags `briefcase` (+ `warning` when
     `detail_complete:false`), priority 3, click=posting URL. Description text is
     never included.
-  - Provider anomaly (`AnomalyMessage`): title `jobs-ingress anomaly [source]:
+  - Provider anomaly (`AnomalyMessage`): title `jobs-collector anomaly [source]:
     kind`, body message plus sorted scalar fields, tags `warning`, priority 4.
     Multiple anomalies from one pass are combined into one digest
-    (`AnomalyDigestMessage`) with title `jobs-ingress anomaly [source]: <kind>
+    (`AnomalyDigestMessage`) with title `jobs-collector anomaly [source]: <kind>
     (<count>)` or `<count> anomalies`; logs and `alert_cmd` still receive every
     anomaly. Duplicate anomaly notifications are suppressed per source + kind +
     slice/sitemap for `notify_anomaly_cooldown_seconds` (default 3600).
@@ -526,7 +526,7 @@ Pending records whose stored sink does not match the configured delivery mode
   change event/delivery state or retry state; queue overflow logs
   `notify_dropped` at warn. No notification is retried or persisted.
 - `just notify-test [CONFIG] [--url URL] [--type TYPE]` runs
-  `cmd/jobs-ingress-notify`, which builds the same realistic message through the
+  `cmd/jobs-collector-notify`, which builds the same realistic message through the
   production formatter and sends it via the production ntfy sender to
   configured/default URLs. `--type` selects one message form (`event_emitted`,
   `event_emitted-degraded`, `anomaly`, `nats_unavailable`, `nats_connected`,
@@ -618,7 +618,7 @@ degradation overrides success.
   "pending_delivery": {
     "06c407b1-248a-4b34-a01d-81f14f465e3f": {
       "posting_id": "rbc:R-0000195394",
-      "path": "/var/lib/jobs-ingress/inbox/06c407b1-248a-4b34-a01d-81f14f465e3f.json",
+      "path": "/var/lib/jobs-collector/inbox/06c407b1-248a-4b34-a01d-81f14f465e3f.json",
       "sha256": "…",
       "sink": "hook",
       "attempts": 0,
@@ -693,7 +693,7 @@ degradation overrides success.
 - `internal/notify`: `Message`, `Channel`, `Ntfy`, `NewNtfy(url, timeout)`,
   `PostingMessage`, `AnomalyMessage`, `SignificantMessage`,
   `SignificantMessageForLevel`, `FieldsBody`, `Dispatcher`.
-- `cmd/jobs-ingress-notify`: live notification test command
+- `cmd/jobs-collector-notify`: live notification test command
   (`--config`, `--url`, `--type`, `--list`, positional config, exit 0/1/2).
 - `internal/daemon`: `Run(ctx, cfg, once, full, stderr) error`; internal provider/sink seams for fake tests; health server/tracker.
 - `internal/termui`: human TTY log presentation; non-TTY JSON preserved.
@@ -713,13 +713,14 @@ caps are 2 MiB search/detail and 64 MiB streaming feed.
 
 ## Deployment
 
-Checked-in `config.example.yaml` targets `state_dir: "/var/lib/jobs-ingress"`,
-`inbox_dir: "/var/lib/jobs-ingress/inbox"`, `delivery_mode: "nats"`,
+Checked-in `config.example.yaml` targets
+`state_dir: "/home/forge/src/jobs-collector/tmp"`,
+`inbox_dir: "/home/forge/src/jobs-collector/tmp/inbox"`, `delivery_mode: "nats"`,
 `nats_url: "nats://127.0.0.1:4222"`, `hook_cmd: []`,
 `health_addr: "127.0.0.1:8080"`, `notifications: [{"type":"ntfy"}]` targeting
 `https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The default delivery
 mode is still `spool`; NATS users configure `delivery_mode:"nats"` and `nats_*`.
-Future systemd deploy artifact name is `jobs-ingress.service`. A single-node
+Future systemd deploy artifact name is `jobs-collector.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.
 
 ## Verification
@@ -729,8 +730,8 @@ Run from repo root:
 ```sh
 just check
 just build
-test -x bin/jobs-ingress
-bin/jobs-ingress >/dev/null 2>&1; test "$?" -eq 2
+test -x bin/jobs-collector
+bin/jobs-collector >/dev/null 2>&1; test "$?" -eq 2
 just test ./internal/source ./internal/registry ./internal/daemon \
   -run 'TestPostingID|TestProviderScopedIDsAndEmitOnce|TestProviderBackfillIndependent' -v
 just test ./internal/config ./internal/daemon \

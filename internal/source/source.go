@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"jobsingress/internal/event"
+	"jobscollector/internal/event"
 )
 
 // PostingID builds the canonical source-qualified posting identity.

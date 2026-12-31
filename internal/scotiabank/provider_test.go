@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"jobsingress/internal/event"
-	"jobsingress/internal/source"
+	"jobscollector/internal/event"
+	"jobscollector/internal/source"
 )
 
 func providerSettings() source.HTTPSettings {

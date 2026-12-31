@@ -1,4 +1,4 @@
-# jobs-ingress
+# jobs-collector
 
 Watch configured job sources through small Go adapters, dedup postings by
 source-qualified identity (`<source>:<external-id>`), perform bounded detail
@@ -12,7 +12,7 @@ in `docs/PROVIDER_NOTES.md`.
 
 ## Architecture
 
-[![Animated preview of the jobs-ingress architecture](docs/architecture.gif)](docs/daemon-architecture.html)
+[![Animated preview of the jobs-collector architecture](docs/architecture.gif)](docs/daemon-architecture.html)
 
 **[View the standalone HTML/SVG diagram](docs/daemon-architecture.html)** — open `docs/daemon-architecture.html` locally in a browser for the original SVG animations and the pause/play control.
 
@@ -24,7 +24,7 @@ the daemon binary; state and inbox paths always come from the config file.
 | Command | Purpose |
 | --- | --- |
 | `just help` | Show the recipe list |
-| `just build` | Build `bin/jobs-ingress` |
+| `just build` | Build `bin/jobs-collector` |
 | `just test [pkgs...]` | Run Go tests (default all packages, offline) |
 | `just check` | Verify justfile/docs interface, shell scripts, gofmt, build, vet and tests |
 | `just run <config>` | Run the daemon loop in the foreground |
@@ -55,9 +55,10 @@ Configuration files use `.yaml` or `.yml` as the canonical YAML format; `.json`
 remains accepted for compatibility. The format is selected by a case-sensitive
 filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
 any other suffix (including uppercase or none) is rejected.
-`config.example.yaml` targets `/var/lib/jobs-ingress`; for a non-root local run,
-point `state_dir` and `inbox_dir` at a writable directory. The daemon writes
-only inside those two directories. The default `delivery_mode: "spool"` writes
+`config.example.yaml` targets `/home/forge/src/jobs-collector/tmp`; for a
+non-root local run, point `state_dir` and `inbox_dir` at a writable directory.
+The daemon writes only inside those two directories. The default
+`delivery_mode: "spool"` writes
 atomic event files and optionally invokes `hook_cmd`; `hook_cmd: []` disables
 the hook. Set `delivery_mode: "nats"` and the `nats_*` fields to publish to a
 durable JetStream stream instead. Set `health_addr` (for example

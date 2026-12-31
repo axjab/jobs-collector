@@ -1,4 +1,4 @@
-// Package natsdeliver publishes jobs-ingress events to NATS JetStream.
+// Package natsdeliver publishes jobs-collector events to NATS JetStream.
 package natsdeliver
 
 import (
@@ -272,7 +272,7 @@ func (p *Publisher) ensureConnectedLocked(ctx context.Context) error {
 
 	opts := []nats.Option{
 		nats.Timeout(timeout),
-		nats.Name("jobs-ingress"),
+		nats.Name("jobs-collector"),
 		nats.ErrorHandler(func(*nats.Conn, *nats.Subscription, error) {}),
 	}
 	if p.opts.CredsFile != "" {

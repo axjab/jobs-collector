@@ -151,7 +151,7 @@ func TestLoadEnvLeavesDefaultsAndUnsetFields(t *testing.T) {
 	if cfg.FastIntervalSeconds != 12 {
 		t.Fatalf("FastIntervalSeconds = %d, want 12", cfg.FastIntervalSeconds)
 	}
-	if cfg.StateDir != "/tmp/jobs-ingress-state" || cfg.InboxDir != "/tmp/jobs-ingress-inbox" {
+	if cfg.StateDir != "/tmp/jobs-collector-state" || cfg.InboxDir != "/tmp/jobs-collector-inbox" {
 		t.Fatalf("file values unexpectedly changed: %+v", cfg)
 	}
 	if cfg.NatsStream != DefaultNatsStream || cfg.DeliveryMode != "spool" {

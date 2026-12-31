@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 readonly ROOT_DIR
-readonly BIN="$ROOT_DIR/bin/jobs-ingress"
+readonly BIN="$ROOT_DIR/bin/jobs-collector"
 
 main() {
     local mode config

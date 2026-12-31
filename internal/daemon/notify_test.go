@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"jobsingress/internal/config"
-	"jobsingress/internal/source"
+	"jobscollector/internal/config"
+	"jobscollector/internal/source"
 )
 
 type capturedNotification struct {
@@ -43,7 +43,7 @@ func TestDaemonSendsPostingNotification(t *testing.T) {
 	cfg.BackfillEmit = true
 	cfg.Notifications = []config.NotificationConfig{{
 		Type:           "ntfy",
-		URL:            srv.URL + "/jobs-ingress-test",
+		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
 	}}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{{
@@ -61,7 +61,7 @@ func TestDaemonSendsPostingNotification(t *testing.T) {
 		t.Fatalf("notification requests = %d, want 1; logs=%s", len(got), logs)
 	}
 	n := got[0]
-	if n.path != "/jobs-ingress-test" || !strings.Contains(n.title, "New job: Director, Transaction Services") {
+	if n.path != "/jobs-collector-test" || !strings.Contains(n.title, "New job: Director, Transaction Services") {
 		t.Fatalf("notification = %+v", n)
 	}
 	if n.headers.Get("Priority") != "3" || n.headers.Get("Tags") != "briefcase" {
@@ -103,7 +103,7 @@ func TestDaemonDigestsAndCooldownsAnomalies(t *testing.T) {
 	cfg.NotifyAnomalyCooldownSeconds = 3600
 	cfg.Notifications = []config.NotificationConfig{{
 		Type:           "ntfy",
-		URL:            srv.URL + "/jobs-ingress-test",
+		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
 	}}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{
@@ -120,7 +120,7 @@ func TestDaemonDigestsAndCooldownsAnomalies(t *testing.T) {
 		t.Fatalf("notification requests = %d, want 1 digest for full+fast cooldown; logs=%s", len(got), logs)
 	}
 	n := got[0]
-	if n.title != "jobs-ingress anomaly [alpha]: widgets_failed (2)" {
+	if n.title != "jobs-collector anomaly [alpha]: widgets_failed (2)" {
 		t.Fatalf("digest title = %q", n.title)
 	}
 	for _, want := range []string{"slice a", "slice b", "slice=a", "slice=b"} {
@@ -159,7 +159,7 @@ func TestDaemonCountMismatchNotificationPolicy(t *testing.T) {
 	cfg.BackfillEmit = false
 	cfg.Notifications = []config.NotificationConfig{{
 		Type:           "ntfy",
-		URL:            srv.URL + "/jobs-ingress-test",
+		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
 	}}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{
@@ -187,7 +187,7 @@ func TestDaemonCountMismatchNotificationPolicy(t *testing.T) {
 		t.Fatalf("opt-in count_mismatch notifications = %d, want 1; logs=%s", len(got), logs)
 	}
 	n := got[0]
-	if n.title != "jobs-ingress anomaly [alpha]: count_mismatch" {
+	if n.title != "jobs-collector anomaly [alpha]: count_mismatch" {
 		t.Fatalf("count_mismatch title = %q", n.title)
 	}
 	if !strings.Contains(n.body, "widgets_total=2") || !strings.Contains(n.body, "sitemap_unique=1") {
@@ -238,7 +238,7 @@ func TestDaemonNotificationFailureDoesNotBlockEvent(t *testing.T) {
 	cfg.BackfillEmit = true
 	cfg.Notifications = []config.NotificationConfig{{
 		Type:           "ntfy",
-		URL:            srv.URL + "/jobs-ingress-test",
+		URL:            srv.URL + "/jobs-collector-test",
 		TimeoutSeconds: 2,
 	}}
 	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{{

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"jobsingress/internal/source"
+	"jobscollector/internal/source"
 )
 
 type healthTestLog struct {
@@ -154,7 +154,7 @@ func TestHealthEndpointLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read /: %v", err)
 	}
-	const wantRoot = "jobs-ingress\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
+	const wantRoot = "jobs-collector\n\n  ʕ•ᴥ•ʔ\n\nProbe: GET /health\n"
 	if rootResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET / status = %d, want 200", rootResp.StatusCode)
 	}

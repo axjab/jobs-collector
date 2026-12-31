@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"jobsingress/internal/config"
-	"jobsingress/internal/event"
-	"jobsingress/internal/source"
-	"jobsingress/internal/state"
+	"jobscollector/internal/config"
+	"jobscollector/internal/event"
+	"jobscollector/internal/source"
+	"jobscollector/internal/state"
 )
 
 type fakePublish struct {

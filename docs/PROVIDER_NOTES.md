@@ -1,4 +1,4 @@
-# PROVIDER_NOTES — jobs-ingress
+# PROVIDER_NOTES — jobs-collector
 
 Historical provider investigation record. Normative adapter behavior lives in
 `docs/SPEC.md`; this file records what was observed while probing candidate
