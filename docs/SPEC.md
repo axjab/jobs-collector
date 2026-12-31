@@ -206,10 +206,12 @@ enables the default ntfy channel; an explicitly decoded
 
 `filter` is optional; omitting the `filter` key matches every posting and
 preserves current behavior. Alternatively, `filter_file` is an optional path
-to a standalone filter file containing the same mapping schema; `filter` and
-`filter_file` are mutually exclusive. `filter_file` is decoded strictly as
-YAML (`.json` paths decode as strict JSON; JSON is valid YAML) and loaded at
-startup, then hot-reloaded at pass boundaries as described in Posting filter.
+to a standalone filter file containing the same mapping schema, for example
+`./filter.yaml` or `./filter.yml`; relative paths resolve from the daemon
+working directory. `filter` and `filter_file` are mutually exclusive.
+`filter_file` is decoded strictly as YAML (`.json` paths decode as strict JSON;
+JSON is valid YAML) and loaded at startup, then hot-reloaded at pass boundaries
+as described in Posting filter.
 When present, inline `filter` is a strict mapping with an optional `include`
 allowlist and an optional `exclude` denylist; absent, null, or empty `include`
 allows every posting, and absent, null, or empty `exclude` means no exclusions.

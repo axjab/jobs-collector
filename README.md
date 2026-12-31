@@ -84,11 +84,12 @@ for one hour (`notifications.anomaly_cooldown_seconds`), and the recurring
 Optional posting filtering is configured under inline `filter` with `include`
 and `exclude` condition lists using `field` plus `containing` for text fields or
 `one_of` for `work_mode`; exclusions win over includes. Alternatively set
-`filter_file` to a standalone file containing the same mapping; it is loaded at
-startup and hot-reloaded at each pass boundary (invalid or missing updates keep
-the previous filter and log a warning). `filter` and `filter_file` are mutually
-exclusive. Both are commented out in `config.example.yaml`; see `docs/SPEC.md`
-Posting filter.
+`filter_file` to a standalone file containing the same mapping, for example
+`./filter.yaml` or `./filter.yml`; it is loaded at startup and hot-reloaded at
+each pass boundary (invalid or missing updates keep the previous filter and log
+a warning). Relative paths resolve from the daemon working directory. `filter`
+and `filter_file` are mutually exclusive. Both are commented out in
+`config.example.yaml`; see `docs/SPEC.md` Posting filter.
 
 Every leaf config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become

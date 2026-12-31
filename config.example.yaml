@@ -44,8 +44,9 @@ notifications:
       timeout_seconds: 10
 
 # Optional posting filter: use inline `filter` or `filter_file` (mutually
-# exclusive). A filter_file is hot-reloaded at each pass boundary.
-# filter_file: "/etc/jobs-collector/filter.yaml"
+# exclusive). A filter_file is hot-reloaded at each pass boundary; relative
+# paths resolve from the daemon working directory.
+# filter_file: "./filter.yaml"  # or "./filter.yml"
 # filter:
 #   include:
 #     - { field: location, containing: [ottawa, gatineau] }
