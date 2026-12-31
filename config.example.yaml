@@ -44,6 +44,14 @@ notifications:
       url: "https://ntfy.sh/jobs-alert"
       timeout_seconds: 10
 
+# Optional posting filter: uncomment and edit to restrict emitted events.
+# filter:
+#   include:
+#     - { field: location, containing: [ottawa, gatineau] }
+#     - { field: title,    containing: [analyst] }
+#   exclude:
+#     - { field: title,    containing: [manager] }
+
 sources:
   - id: rbc
     type: rbc

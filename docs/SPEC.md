@@ -160,6 +160,12 @@ notifications:
       timeout_seconds: 10
 health:
   addr: "127.0.0.1:8080"
+filter:
+  include:
+    - { field: location, containing: [ottawa, gatineau] }
+    - { field: title,    containing: [analyst] }
+  exclude:
+    - { field: title,    containing: [manager] }
 sources:
   - id: rbc
     type: rbc
@@ -198,11 +204,40 @@ contain `type` (currently only `"ntfy"`), optional `url` (must be an absolute
 enables the default ntfy channel; an explicitly decoded
 `notifications.channels: []` disables notifications.
 
+`filter` is optional; omitting the `filter` key matches every posting and
+preserves current behavior. When present it is a strict mapping with an
+optional `include` allowlist and an optional `exclude` denylist; absent, null,
+or empty `include` allows every posting, and absent, null, or empty `exclude`
+means no exclusions. An explicitly supplied empty filter (`filter: {}` or
+`filter: null`) is valid, matches every posting, and logs `filter_empty` at
+warn at daemon startup. Each condition is a mapping with `field` plus exactly
+one matcher:
+
+- Text fields `title`, `company`, `description_text`, and `location` require
+  `containing`: a non-empty list of non-empty substring tokens (tokens that
+  are empty or whitespace-only are rejected; accepted tokens keep their exact
+  bytes and are lowercased for matching).
+- `work_mode` requires `one_of`: a non-empty list of exact lowercase
+  `onsite`, `hybrid`, or `remote` values.
+
+Unknown keys, unknown fields, both or neither matcher for a condition, empty
+token lists, and unsupported `work_mode` values are rejected with errors naming
+`filter` (`config: filter...`, `config: filter.include[i]...`, or
+`config: filter.exclude[i]...`). With no `include` conditions every posting is
+allowed before `exclude` is checked; otherwise at least one `include` condition
+must match and no `exclude` condition may match (deny wins over allow;
+conditions within each list are ORed).
+
 After file decoding and before defaults and validation, `config.Load` applies
 environment overrides for any leaf config key whose variable
 `JOBS_COLLECTOR_<UPPER_PATH>` is present, where `<UPPER_PATH>` is the dotted
 YAML/JSON path joined with underscores and upper-cased (group objects such as
-`paths` or `delivery` cannot be overridden as a whole). For example
+`paths` or `delivery` cannot be overridden as a whole; `filter` is the sole
+exception: `JOBS_COLLECTOR_FILTER` holds the complete filter mapping as YAML,
+with JSON accepted because JSON is valid YAML, decoded with the same strict
+schema and validated identically, and `JOBS_COLLECTOR_FILTER_FILE` provides the
+same value from a file. There are no nested filter condition variables such as
+`JOBS_COLLECTOR_FILTER_INCLUDE`). For example
 `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`, `delivery.nats.url` →
 `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
 `JOBS_COLLECTOR_HEALTH_ADDR`. Strings are taken verbatim (an empty
@@ -429,6 +464,62 @@ newline. Key order:
   attempts; `description_text`/`closes_at` are null and fallback list fields are
   used. No later event updates. `is_repost` is not part of v3.
 
+## Posting filter
+
+One daemon-level `filter` decides whether each newly discovered posting becomes
+an event, uniformly across every source and both Fast and Full passes. It is
+evaluated on the final canonical `event.Posting` candidate after the existing
+enrichment attempts: the enriched posting on success, or the provider
+`Posting(item)` fallback when enrichment fails (with `detail_complete:false`).
+Filtering never pre-filters `source.Item`, so detail enrichment still runs for
+unseen postings that will be filtered out. An omitted or explicitly empty
+filter matches every posting; an explicitly empty filter also logs
+`filter_empty` at warn at daemon startup.
+
+Evaluation order is include matching followed by exclusion checking:
+
+- When `include` has conditions, at least one must match or the posting is
+  filtered out even when no exclusion matches; with no `include` conditions
+  every posting is allowed.
+- Conditions within each list are ORed. Exclusion checks apply after include
+  matching; any matching `exclude` condition wins over an allow match (deny wins
+  over allow).
+- Text matching (`containing`) is Unicode case-insensitive substring via
+  `strings.ToLower` only: no regex, no glob, no accent folding, and accepted
+  tokens are not trimmed. `title`, `company`, and `description_text` test that
+  posting field; null never matches.
+- `location` inspects every location and each non-null `label`, `city`, `region`,
+  and `country` subfield independently with the same substring rule; nil or
+  empty locations never match.
+- `work_mode` compares the exact enum text against `one_of`; null never matches
+  either an include or an exclude condition. Work mode is never inferred from
+  description or location. RBC emits `work_mode:null`, so a `work_mode: remote`
+  condition neither allows nor excludes RBC postings; catching RBC remote
+  wording requires an explicit `description_text` filter, which is noisy because
+  it matches untrusted body text.
+- Exclusions over broad text are durable: excluding title `manager` suppresses
+  `Manager & Analyst`, and excluding description `remote` suppresses wording
+  such as "this is not remote".
+
+A non-matching or excluded posting creates no event UUID, `pending_delivery`
+record, spool/NATS delivery, hook call, or notification. It is saved once as
+`seen` with `delivery_status:"filtered"`, empty `event_id`/`detected_at`,
+`detail_complete` from enrichment, and the observed discovery, and logs
+`event_filtered` at info with only `posting_id`, `source`, and `discovery`.
+Later passes skip it like any other seen entry (Full may update `last_seen_at`),
+so it is never re-enriched. Changing the filter configuration does not replay
+already-seen postings, filtered or otherwise. Baseline seeding
+(`polling.backfill_emit:false`) is unchanged: it never enriches, evaluates the
+filter, or emits. An allowed, non-excluded posting keeps today's event bytes,
+state, notification, and delivery behavior unchanged.
+
+For each unseen item in an emitting pass the order is `enrich -> allow/deny
+filter -> capacity gate for an allowed non-excluded item`. Filtered postings do
+not consume outbox capacity: a filtered item is recorded before any outbox-full
+break, while the first allowed posting blocked by a full outbox remains unseen
+and interrupts the pass so a later pass can retry it. Pass-start outbox pause
+behavior is unaffected.
+
 ## Delivery
 
 ### Modes and hook
@@ -498,11 +589,13 @@ Pending records whose stored sink does not match the configured delivery mode
 ### Backpressure and retention
 
 - Outbox caps: `delivery.outbox.max_events` (1000) and `delivery.outbox.max_bytes` (64 MiB) count
-  pending entries and stored event payload bytes. Before discovery passes and
-  before each new emission, if either cap is reached, pause discovery (do not
-  consume unseen items; complete pass metadata is not advanced), continue
-  retries/cleanup, log `outbox_full` with counts, and mark health degraded.
-  Capacity freeing publishes `outbox_resumed`.
+  pending entries and stored event payload bytes. Before discovery passes, and
+  for each unseen item in the order `enrich -> allow/deny filter -> capacity gate
+  for an allowed non-excluded item`, if either cap is reached, pause discovery
+  (do not consume unseen items; complete pass metadata is not advanced),
+  continue retries/cleanup, log `outbox_full` with counts, and mark health
+  degraded. Filtered postings are recorded before the per-item capacity gate and
+  do not consume capacity. Capacity freeing publishes `outbox_resumed`.
 - NATS mode: terminal event files (`delivered`, `expired`, `failed`, not pending)
   older than `delivery.event_retention_seconds` by file mtime are removed during cleanup;
   pending and unknown files are never removed. Cleanup errors log
@@ -566,13 +659,17 @@ timeout 30s; alert failures log `alert_failed` with `kind`, `source`, and
 Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `info|warn|error`, `event`, `message`, plus scalar context. Info events:
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
-`hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
+`event_filtered`, `hook_ok`, `event_spooled`, `nats_published`, `nats_connected`,
 `outbox_resumed`, `run_done`. Warning/error events:
-`anomaly`, `invalid_item`, `detail_failed`, `hook_failed`,
+`anomaly`, `filter_empty`, `invalid_item`, `detail_failed`, `hook_failed`,
 `nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
  `delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
  `notify_failed`, `notify_dropped`, `audit_cleanup_failed`,
  `health_server_failed`, `health_shutdown_failed`.
+`event_filtered` carries exactly `posting_id`, `source`, and `discovery`; it must
+never include posting description text, matched text, or filter tokens.
+`filter_empty` is logged at warn when an explicit filter has no conditions and
+therefore matches every posting.
 Delivery/detail/alert/file failure logs include `error` text; hook stderr is
 capped and NATS errors redact credentials. Never log description text,
 credentials, or full page bodies.
@@ -659,9 +756,26 @@ degradation overrides success.
 }
 ```
 
-- `delivery_status`: `pending`, `delivered`, `expired`, or `failed`.
+- `delivery_status`: `pending`, `delivered`, `expired`, `failed`, or `filtered`.
 - `sink`: `hook` or `nats`. Baseline entries have empty event ID/detected, no
   pending record, `detail_complete:true`, `delivery_status:"delivered"`.
+- Filtered entries (new postings rejected by `filter`) have no pending delivery
+  or event file and use this exact entry shape with empty `event_id` and
+  `detected_at`:
+  ```json
+  {
+    "first_seen_at": "<clock time>",
+    "detected_at": "",
+    "discovery": "<widgets|search|sitemap|feed>",
+    "event_id": "",
+    "detail_complete": "<enrichment result>",
+    "delivery_status": "filtered",
+    "last_seen_at": "<last observed time>"
+  }
+  ```
+  Later passes skip filtered entries like any other seen entry (Full may update
+  `last_seen_at`). An older binary rejects a state file containing `filtered`;
+  v3 key order otherwise stays unchanged.
 - Fresh/load initializes `seen`, `pending_delivery`, and `meta.providers` non-nil.
   Validate every `seen` key and `pending_delivery.posting_id` with
   `source.SplitID`; reject invalid statuses/sinks. State saves atomically (temp in
@@ -685,7 +799,11 @@ degradation overrides success.
 3. **Emit new posting:** call `Enrich` up to 3 total attempts. On success use
    enriched posting; on failure log `detail_failed` with attempts/error and use
    `Posting(item)` fallback; daemon sets `posting.ID` and
-   `posting.DetailComplete`. Build final event bytes/sha; save seen + pending
+   `posting.DetailComplete`. Evaluate the posting filter on that final canonical
+   posting: a non-match saves seen with `delivery_status:"filtered"` and logs
+   `event_filtered` without creating event, pending, delivery, or notification.
+   For an allowed posting check outbox capacity (if full, leave it unseen and
+   interrupt the pass). Then build final event bytes/sha; save seen + pending
    delivery state; write event file atomically; log `event_emitted`; attempt
    delivery immediately. No later enrichment update exists.
 4. **Pending deliveries:** process due or expired entries sorted by event ID;
@@ -701,7 +819,8 @@ degradation overrides success.
 
 ## Package interfaces
 
-- `internal/config`: `Config`, `SourceConfig`, `Load(path) (Config, error)`, defaults and validation.
+- `internal/config`: `Config`, `SourceConfig`, `FilterConfig`, `FilterCondition`, `Load(path) (Config, error)`, defaults and validation.
+- `internal/filter`: `Matcher`, `New(config.FilterConfig)`, `(*Matcher).Matches(event.Posting) bool`.
 - `internal/source`: `PostingID`, `SplitID`, `HTTPSettings`, `Item`, `Anomaly`, `Result`, `Provider`.
 - `internal/registry`: `Build(cfg) (map[string]source.Provider, error)`.
 - `internal/event`: `Event`, `Posting`, `Location`, `Marshal`, `NormalizeTimestamp`, `NewUUIDv4`, work-mode constants.
@@ -738,7 +857,9 @@ Checked-in `config.example.yaml` targets
 `paths.inbox_dir: "/home/forge/src/jobs-collector/tmp/inbox"`, `delivery.mode: "nats"`,
 `delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
 `health.addr: "127.0.0.1:8080"`, `notifications.channels: [{"type":"ntfy"}]` targeting
-`https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The default delivery
+`https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The optional
+`filter` block is commented out so quick-start copies emit all postings; uncommenting it
+enables the Posting filter rules above. The default delivery
 mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
 Future systemd deploy artifact name is `jobs-collector.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.

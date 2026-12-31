@@ -125,6 +125,7 @@ type Config struct {
 	Delivery      DeliveryConfig      `json:"delivery"`
 	Notifications NotificationsConfig `json:"notifications"`
 	Health        HealthConfig        `json:"health"`
+	Filter        FilterConfig        `json:"filter"`
 	Sources       []SourceConfig      `json:"sources"`
 }
 
@@ -321,6 +322,9 @@ func (cfg Config) Validate() error {
 		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 			return errors.New("config: health.addr must be a TCP host:port address")
 		}
+	}
+	if err := cfg.Filter.validate(); err != nil {
+		return err
 	}
 	if len(cfg.Sources) == 0 {
 		return errors.New("config: sources must contain at least one source")

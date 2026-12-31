@@ -92,6 +92,108 @@ func TestLoadEnvOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadFilterEnvOverride(t *testing.T) {
+	base := withFilter(`{"include":[{"field":"title","containing":["base"]}]}`)
+
+	t.Run("direct yaml", func(t *testing.T) {
+		t.Setenv("JOBS_COLLECTOR_FILTER", "include:\n  - field: title\n    containing: [analyst]\nexclude:\n  - field: title\n    containing: [manager]\n")
+		t.Setenv("JOBS_COLLECTOR_PATHS_STATE_DIR", "/tmp/env-state")
+		t.Setenv("JOBS_COLLECTOR_PATHS", "not-a-mapping")
+		cfg, err := Load(writeTemp(t, base))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldTitle ||
+			len(cfg.Filter.Include[0].Containing) != 1 || cfg.Filter.Include[0].Containing[0] != "analyst" {
+			t.Fatalf("filter include = %+v", cfg.Filter.Include)
+		}
+		if len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldTitle ||
+			len(cfg.Filter.Exclude[0].Containing) != 1 || cfg.Filter.Exclude[0].Containing[0] != "manager" {
+			t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
+		}
+		if cfg.Paths.StateDir != "/tmp/env-state" || cfg.Paths.InboxDir != "/tmp/jobs-collector-inbox" {
+			t.Fatalf("paths recursion broken: %+v", cfg.Paths)
+		}
+	})
+
+	t.Run("direct json", func(t *testing.T) {
+		t.Setenv("JOBS_COLLECTOR_FILTER", `{"include":[{"field":"work_mode","one_of":["hybrid"]}],"exclude":[{"field":"company","containing":["rbc"]}]}`)
+		cfg, err := Load(writeTemp(t, base))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldWorkMode ||
+			len(cfg.Filter.Include[0].OneOf) != 1 || cfg.Filter.Include[0].OneOf[0] != "hybrid" {
+			t.Fatalf("filter include = %+v", cfg.Filter.Include)
+		}
+		if len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldCompany ||
+			len(cfg.Filter.Exclude[0].Containing) != 1 || cfg.Filter.Exclude[0].Containing[0] != "rbc" {
+			t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
+		}
+	})
+
+	t.Run("file companion", func(t *testing.T) {
+		t.Setenv("JOBS_COLLECTOR_FILTER_FILE", writeEnvFile(t,
+			"include:\n  - field: location\n    containing: [ottawa]\nexclude:\n  - field: title\n    containing: [manager]\n"))
+		cfg, err := Load(writeTemp(t, base))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldLocation ||
+			len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldTitle {
+			t.Fatalf("filter = %+v", cfg.Filter)
+		}
+	})
+
+	for _, tc := range []struct {
+		name          string
+		value         string
+		explicitEmpty bool
+		excludeLen    int
+	}{
+		{name: "empty mapping accepted", value: "{}", explicitEmpty: true},
+		{name: "null accepted", value: "null", explicitEmpty: true},
+		{name: "empty include accepted", value: "include: []\n", explicitEmpty: true},
+		{name: "exclusion only accepted", value: "exclude:\n  - field: title\n    containing: [manager]\n", excludeLen: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("JOBS_COLLECTOR_FILTER", tc.value)
+			cfg, err := Load(writeTemp(t, base))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Filter.ExplicitlyEmpty() != tc.explicitEmpty {
+				t.Fatalf("ExplicitlyEmpty = %v, want %v", cfg.Filter.ExplicitlyEmpty(), tc.explicitEmpty)
+			}
+			if len(cfg.Filter.Exclude) != tc.excludeLen {
+				t.Fatalf("exclude = %+v, want len %d", cfg.Filter.Exclude, tc.excludeLen)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		value   string
+		wantSub string
+	}{
+		{name: "invalid condition names filter", value: "include:\n  - field: title\n    containing: [\"\"]\n", wantSub: "filter.include[0]"},
+		{name: "wrong matcher names include path", value: "include:\n  - field: title\n    one_of: [remote]\n", wantSub: "filter.include[0]"},
+		{name: "unknown key names variable", value: "include: []\nbogus: 1\n", wantSub: "JOBS_COLLECTOR_FILTER must be a YAML filter mapping"},
+		{name: "malformed yaml names variable", value: "include: [", wantSub: "JOBS_COLLECTOR_FILTER must be a YAML filter mapping"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("JOBS_COLLECTOR_FILTER", tc.value)
+			_, err := Load(writeTemp(t, base))
+			if err == nil {
+				t.Fatalf("Load succeeded, want error")
+			}
+			if !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("error = %q, want substring %q", err, tc.wantSub)
+			}
+		})
+	}
+}
+
 func TestLoadEnvValuesParticipateInValidation(t *testing.T) {
 	nats := strings.Replace(validConfig, `"mode": "spool"`, `"mode": "nats"`, 1)
 	t.Setenv("JOBS_COLLECTOR_DELIVERY_NATS_URL", "nats://127.0.0.1:4222")

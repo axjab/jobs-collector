@@ -37,6 +37,12 @@ func applyEnvOverridesStruct(value reflect.Value, prefix string) error {
 			continue
 		}
 		name := prefix + strings.ToUpper(key)
+		if prefix == envPrefix && key == "filter" {
+			if err := applyFilterEnvOverride(value.Field(i), name); err != nil {
+				return err
+			}
+			continue
+		}
 		if field.Type.Kind() == reflect.Struct {
 			if err := applyEnvOverridesStruct(value.Field(i), name+"_"); err != nil {
 				return err
@@ -54,6 +60,22 @@ func applyEnvOverridesStruct(value reflect.Value, prefix string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+func applyFilterEnvOverride(field reflect.Value, name string) error {
+	val, err := lookupEnvValue(name)
+	if err != nil {
+		return err
+	}
+	if val == nil {
+		return nil
+	}
+	var f FilterConfig
+	if err := decodeStrictYAML([]byte(val.raw), &f); err != nil {
+		return fmt.Errorf("config: %s must be a YAML filter mapping: %w", val.name, err)
+	}
+	field.Set(reflect.ValueOf(f))
 	return nil
 }
 

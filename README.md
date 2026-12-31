@@ -7,8 +7,8 @@ at-least-once with a configurable deadline: the default local spool with an
 optional hook, or an optional NATS JetStream sink. RBC and Scotiabank adapters
 are implemented; the daemon itself is provider-neutral. Best-effort
 notifications can be sent to configured channels (ntfy is implemented).
-Contracts are authoritative in `docs/SPEC.md`; provider investigation notes are
-in `docs/PROVIDER_NOTES.md`.
+Contracts are authoritative in `docs/SPEC.md`; installation steps are in
+`docs/INSTALL.md`.
 
 ## Architecture
 
@@ -67,8 +67,8 @@ atomic event files and optionally invokes `delivery.hook.cmd`;
 `health.addr` (for example `127.0.0.1:8080`) to enable the opt-in `GET /health`
 heartbeat; leave it empty to disable it. Add more providers under `sources` with
 registered adapter types; `type` selects the adapter (`rbc`, `scotiabank`).
-Scotiabank configuration and provider probe notes are in
-`docs/PROVIDER_NOTES.md`. Notifications default to `type:"ntfy"` at
+Scotiabank configuration is shown in `config.example.yaml`; adapter contracts
+are in `docs/SPEC.md`. Notifications default to `type:"ntfy"` at
 `https://ntfy.sh/jobs-alert`; override `notifications.channels[].url` or set
 `notifications.channels: []` to disable. Run `just notify-test` (optionally with
 a config path, `--url`, and `--type`) to send a real sample notification through
@@ -81,15 +81,23 @@ for one hour (`notifications.anomaly_cooldown_seconds`), and the recurring
 `count_mismatch` warning is notification-silent unless
 `notifications.count_mismatch` is set to `true`.
 
+Optional posting filtering is configured under `filter` with `include` and
+`exclude` condition lists using `field` plus `containing` for text fields or
+`one_of` for `work_mode`; exclusions win over includes. It is commented out in
+`config.example.yaml`; see `docs/SPEC.md` Posting filter.
+
 Every leaf config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become
 underscores): `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`,
 `delivery.nats.url` → `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
-`JOBS_COLLECTOR_HEALTH_ADDR`. Environment values take precedence over the config
-file and are validated on load; an empty value disables `health.addr`. List
-fields (`delivery.hook.cmd`, `notifications.alert_cmd`,
-`notifications.channels`, `sources`) still take JSON arrays (or `null` to clear)
-regardless of the config file format, for example
+`JOBS_COLLECTOR_HEALTH_ADDR`. `filter` is the sole exception: override the whole
+mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML), or
+`JOBS_COLLECTOR_FILTER_FILE`; nested variables such as
+`JOBS_COLLECTOR_FILTER_INCLUDE` are not supported. Environment values take
+precedence over the config file and are validated on load; an empty value
+disables `health.addr`. List fields (`delivery.hook.cmd`,
+`notifications.alert_cmd`, `notifications.channels`, `sources`) still take JSON
+arrays (or `null` to clear) regardless of the config file format, for example
 `JOBS_COLLECTOR_DELIVERY_HOOK_CMD='["/usr/local/bin/notify"]'`. Legacy flat
 variable names are ignored like other unrelated `JOBS_COLLECTOR_*` variables,
 and `--config` remains required.
@@ -113,9 +121,8 @@ Unit tests use `testdata/` fixtures and `httptest` only; they make zero live
 network calls (including no live NATS, RBC or Scotiabank calls). Live acceptance
 against a provider is explicit and never part of `just check` or unit tests.
 
-Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md`,
-provider investigation notes in `docs/PROVIDER_NOTES.md`, and iteration notes in
-`docs/`.
+Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md` and
+installation steps in `docs/INSTALL.md`.
 
 ## Roadmap (later)
 

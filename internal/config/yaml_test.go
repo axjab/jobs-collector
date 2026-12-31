@@ -126,6 +126,89 @@ func TestLoadYAMLValid(t *testing.T) {
 	}
 }
 
+func TestLoadFilterYAML(t *testing.T) {
+	content := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  include:
+    - field: location
+      containing: [ottawa, gatineau]
+    - field: work_mode
+      one_of: [remote]
+  exclude:
+    - field: title
+      containing: [manager]
+sources:
+`, 1)
+	cfg, err := Load(writeTempYAML(t, ".yaml", content))
+	if err != nil {
+		t.Fatalf("Load YAML filter: %v", err)
+	}
+	if len(cfg.Filter.Include) != 2 ||
+		cfg.Filter.Include[0].Field != FilterFieldLocation ||
+		len(cfg.Filter.Include[0].Containing) != 2 ||
+		cfg.Filter.Include[1].Field != FilterFieldWorkMode ||
+		len(cfg.Filter.Include[1].OneOf) != 1 || cfg.Filter.Include[1].OneOf[0] != "remote" {
+		t.Fatalf("filter include = %+v", cfg.Filter.Include)
+	}
+	if len(cfg.Filter.Exclude) != 1 ||
+		cfg.Filter.Exclude[0].Field != FilterFieldTitle ||
+		len(cfg.Filter.Exclude[0].Containing) != 1 ||
+		cfg.Filter.Exclude[0].Containing[0] != "manager" {
+		t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
+	}
+
+	nullEx := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  include:
+    - field: title
+      containing: [analyst]
+  exclude: null
+sources:
+`, 1)
+	if _, err := Load(writeTempYAML(t, ".yaml", nullEx)); err != nil {
+		t.Fatalf("Load YAML null exclusions: %v", err)
+	}
+
+	empty := strings.Replace(validYAMLConfig, "sources:\n", "filter: {}\nsources:\n", 1)
+	emptyCfg, err := Load(writeTempYAML(t, ".yaml", empty))
+	if err != nil {
+		t.Fatalf("Load YAML empty filter: %v", err)
+	}
+	if !emptyCfg.Filter.ExplicitlyEmpty() {
+		t.Fatalf("empty YAML filter reported not explicitly empty: %+v", emptyCfg.Filter)
+	}
+
+	excludeOnly := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  exclude:
+    - field: title
+      containing: [manager]
+sources:
+`, 1)
+	excludeCfg, err := Load(writeTempYAML(t, ".yaml", excludeOnly))
+	if err != nil {
+		t.Fatalf("Load YAML exclude-only filter: %v", err)
+	}
+	if len(excludeCfg.Filter.Include) != 0 || len(excludeCfg.Filter.Exclude) != 1 {
+		t.Fatalf("exclude-only filter = %+v", excludeCfg.Filter)
+	}
+}
+
+func TestYAMLFilterRejectsDuplicateKeys(t *testing.T) {
+	content := strings.Replace(validYAMLConfig, "sources:\n",
+		`filter:
+  include:
+    - field: title
+      containing: [analyst]
+      field: company
+sources:
+`, 1)
+	_, err := Load(writeTempYAML(t, ".yaml", content))
+	if err == nil {
+		t.Fatal("expected duplicate-key error")
+	}
+}
+
 func TestLoadYAMLEnvOverrides(t *testing.T) {
 	t.Setenv(envPrefix+"POLLING_FAST_INTERVAL_SECONDS", "12")
 	t.Setenv(envPrefix+"NOTIFICATIONS_CHANNELS", "[]")

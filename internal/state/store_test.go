@@ -79,6 +79,13 @@ func TestSaveReopenRoundTrip(t *testing.T) {
 		DeliveryStatus: StatusDelivered,
 		LastSeenAt:     "2026-12-29T21:00:00.000Z",
 	}
+	st.Seen["rbc:R-0000187025"] = SeenEntry{
+		FirstSeenAt:    "2026-12-29T21:05:00.000Z",
+		Discovery:      "widgets",
+		DetailComplete: true,
+		DeliveryStatus: StatusFiltered,
+		LastSeenAt:     "2026-12-29T21:05:00.000Z",
+	}
 	payload := `{"event_id":"5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43","posting":{"title":"<b>x</b>"}}` + "\n"
 	st.PendingDelivery["5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"] = PendingDelivery{
 		PostingID: "rbc:R-0000187978",
@@ -120,6 +127,46 @@ func TestSaveReopenRoundTrip(t *testing.T) {
 	}
 	if s2.State().PendingDelivery["5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"].Event != payload {
 		t.Fatal("pending event payload altered")
+	}
+}
+
+func TestOpenAcceptsFilteredStatus(t *testing.T) {
+	dir := t.TempDir()
+	entry := `{"first_seen_at":"2026-12-30T17:17:07.144Z","detected_at":"","discovery":"sitemap","event_id":"","detail_complete":true,"delivery_status":"filtered","last_seen_at":"2026-12-30T17:17:07.144Z"}`
+	body := `{"version":3,"seen":{"rbc:R-0000195394":` + entry + `},"pending_delivery":{},"meta":{"providers":{}}}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(body), 0640); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open filtered state: %v", err)
+	}
+	got := s.State().Seen["rbc:R-0000195394"]
+	want := SeenEntry{
+		FirstSeenAt:    "2026-12-30T17:17:07.144Z",
+		DetectedAt:     "",
+		Discovery:      "sitemap",
+		EventID:        "",
+		DetailComplete: true,
+		DeliveryStatus: StatusFiltered,
+		LastSeenAt:     "2026-12-30T17:17:07.144Z",
+	}
+	if got != want {
+		t.Fatalf("filtered entry = %+v, want %+v", got, want)
+	}
+	if len(s.State().PendingDelivery) != 0 {
+		t.Fatalf("pending deliveries = %+v, want none", s.State().PendingDelivery)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"rbc:R-0000195394":`+entry) {
+		t.Fatalf("serialized key order changed: %s", data)
 	}
 }
 

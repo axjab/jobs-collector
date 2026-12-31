@@ -19,6 +19,7 @@ import (
 	"jobscollector/internal/config"
 	"jobscollector/internal/deliver"
 	"jobscollector/internal/event"
+	"jobscollector/internal/filter"
 	"jobscollector/internal/natsdeliver"
 	"jobscollector/internal/notify"
 	"jobscollector/internal/registry"
@@ -114,6 +115,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	r := &runner{
 		cfg:             cfg,
 		st:              store,
+		filter:          filter.New(cfg.Filter),
 		providers:       providers,
 		sourceIDs:       sourceIDs,
 		now:             now,
@@ -127,6 +129,9 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	r.startNotifications()
 	defer r.stopNotifications()
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
+	if cfg.Filter.ExplicitlyEmpty() {
+		r.log("warn", "filter_empty", "filter configured without conditions; matching every posting", nil)
+	}
 	if r.publisher != nil {
 		if err := r.publisher.Connect(ctx); err != nil {
 			r.natsBroken = true
@@ -173,6 +178,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 type runner struct {
 	cfg             config.Config
 	st              *state.Store
+	filter          *filter.Matcher
 	providers       map[string]source.Provider
 	sourceIDs       []string
 	now             func() time.Time
@@ -602,17 +608,18 @@ func (r *runner) fullPass(ctx context.Context, sourceID string) error {
 				}
 				continue
 			}
-			if r.outboxFull() {
-				interrupted = true
-				complete = false
-				r.noteOutboxBlocked()
-				break
-			}
-			if err := r.emitNew(ctx, sourceID, p, item, res.Discovery, now); err != nil {
+			outcome, err := r.emitNew(ctx, sourceID, p, item, res.Discovery, now)
+			if err != nil {
 				return err
 			}
 			if ctx.Err() != nil {
 				return nil
+			}
+			if outcome == emitBlocked {
+				interrupted = true
+				complete = false
+				r.noteOutboxBlocked()
+				break
 			}
 		}
 	}
@@ -668,17 +675,20 @@ func (r *runner) fastPass(ctx context.Context, sourceID string) error {
 		if _, seen := r.st.State().Seen[item.ID]; seen {
 			continue
 		}
-		if r.outboxFull() {
+		outcome, err := r.emitNew(ctx, sourceID, p, item, res.Discovery, now)
+		if err != nil {
+			return err
+		}
+		if outcome == emitEmitted {
+			newCount++
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if outcome == emitBlocked {
 			interrupted = true
 			r.noteOutboxBlocked()
 			break
-		}
-		if err := r.emitNew(ctx, sourceID, p, item, res.Discovery, now); err != nil {
-			return err
-		}
-		newCount++
-		if ctx.Err() != nil {
-			return nil
 		}
 	}
 	if ctx.Err() != nil {
@@ -706,13 +716,22 @@ func (r *runner) fastPass(ctx context.Context, sourceID string) error {
 	return nil
 }
 
-func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider, item source.Item, discovery string, now time.Time) error {
+type emitOutcome uint8
+
+const (
+	emitAborted emitOutcome = iota
+	emitEmitted
+	emitFiltered
+	emitBlocked
+)
+
+func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider, item source.Item, discovery string, now time.Time) (emitOutcome, error) {
 	detailOK := false
 	var lastErr error
 	var posting event.Posting
 	for attempt := 1; attempt <= detailTries; attempt++ {
 		if ctx.Err() != nil {
-			return nil
+			return emitAborted, nil
 		}
 		posting, lastErr = p.Enrich(ctx, item)
 		if lastErr == nil {
@@ -720,7 +739,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 			break
 		}
 		if ctx.Err() != nil {
-			return nil
+			return emitAborted, nil
 		}
 	}
 	if !detailOK {
@@ -735,11 +754,36 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	posting.ID = item.ID
 	posting.DetailComplete = detailOK
 
+	nowStr := formatTime(now)
+	if !r.filter.Matches(posting) {
+		r.st.State().Seen[item.ID] = state.SeenEntry{
+			FirstSeenAt:    nowStr,
+			DetectedAt:     "",
+			Discovery:      discovery,
+			EventID:        "",
+			DetailComplete: detailOK,
+			DeliveryStatus: state.StatusFiltered,
+			LastSeenAt:     nowStr,
+		}
+		if err := r.st.Save(); err != nil {
+			return emitFiltered, err
+		}
+		r.log("info", "event_filtered", "posting did not match filter", map[string]any{
+			"posting_id": item.ID,
+			"source":     sourceID,
+			"discovery":  discovery,
+		})
+		return emitFiltered, nil
+	}
+	if r.outboxFull() {
+		return emitBlocked, nil
+	}
+
 	eventID, err := event.NewUUIDv4()
 	if err != nil {
-		return err
+		return emitEmitted, err
 	}
-	detectedAt := formatTime(now)
+	detectedAt := nowStr
 	e := event.Event{
 		EventID:    eventID,
 		DetectedAt: detectedAt,
@@ -748,7 +792,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	}
 	data, err := event.Marshal(e)
 	if err != nil {
-		return err
+		return emitEmitted, err
 	}
 	sum := sha256Hex(data)
 	eventPath := filepath.Join(r.inboxAbs, eventID+".json")
@@ -774,10 +818,10 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 		Event:     string(data),
 	}
 	if err := r.st.Save(); err != nil {
-		return err
+		return emitEmitted, err
 	}
 	if _, _, err := deliver.WriteAtomic(r.inboxAbs, eventID+".json", data); err != nil {
-		return fmt.Errorf("daemon: write event file: %w", err)
+		return emitEmitted, fmt.Errorf("daemon: write event file: %w", err)
 	}
 	r.log("info", "event_emitted", "new posting event emitted", map[string]any{
 		"event_id":        eventID,
@@ -788,7 +832,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	})
 	r.notifyMessage(notify.PostingMessage(e))
 	r.refreshHealth()
-	return r.attemptDelivery(ctx, eventID)
+	return emitEmitted, r.attemptDelivery(ctx, eventID)
 }
 
 func (r *runner) deliveryMode() string {

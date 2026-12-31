@@ -141,6 +141,99 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+func withFilter(raw string) string {
+	return strings.Replace(validConfig, `"sources": [`, `"filter": `+raw+`,"sources": [`, 1)
+}
+
+func TestLoadFilter(t *testing.T) {
+	cfg, err := Load(writeTemp(t, withFilter(`{"include":[{"field":"title","containing":["ANALYST"]}],"exclude":[{"field":"work_mode","one_of":["remote"]}]}`)))
+	if err != nil {
+		t.Fatalf("Load filter: %v", err)
+	}
+	if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Field != FilterFieldTitle ||
+		len(cfg.Filter.Include[0].Containing) != 1 || cfg.Filter.Include[0].Containing[0] != "ANALYST" {
+		t.Fatalf("filter include = %+v", cfg.Filter.Include)
+	}
+	if len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Field != FilterFieldWorkMode ||
+		len(cfg.Filter.Exclude[0].OneOf) != 1 || cfg.Filter.Exclude[0].OneOf[0] != "remote" {
+		t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
+	}
+	if cfg.Filter.ExplicitlyEmpty() {
+		t.Fatal("non-empty filter reported explicitly empty")
+	}
+
+	for name, tc := range map[string]struct {
+		raw           string
+		explicitEmpty bool
+	}{
+		"omitted exclusions":        {`{"include":[{"field":"title","containing":["analyst"]}]}`, false},
+		"null exclusions":           {`{"include":[{"field":"title","containing":["analyst"]}],"exclude":null}`, false},
+		"empty exclusions":          {`{"include":[{"field":"title","containing":["analyst"]}],"exclude":[]}`, false},
+		"whitespace token mid":      {`{"include":[{"field":"title","containing":[" analyst "]}]}`, false},
+		"exclude only":              {`{"exclude":[{"field":"title","containing":["manager"]}]}`, false},
+		"empty object":              {`{}`, true},
+		"null filter":               {`null`, true},
+		"empty include and exclude": {`{"include":[],"exclude":[]}`, true},
+		"null include":              {`{"include":null}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Load(writeTemp(t, withFilter(tc.raw)))
+			if err != nil {
+				t.Fatalf("Load %s: %v", name, err)
+			}
+			if got.Filter.ExplicitlyEmpty() != tc.explicitEmpty {
+				t.Fatalf("ExplicitlyEmpty = %v, want %v", got.Filter.ExplicitlyEmpty(), tc.explicitEmpty)
+			}
+		})
+	}
+	cfg, err = Load(writeTemp(t, validConfig))
+	if err != nil {
+		t.Fatalf("Load omitted filter: %v", err)
+	}
+	if cfg.Filter.Include != nil || cfg.Filter.Exclude != nil || cfg.Filter.ExplicitlyEmpty() {
+		t.Fatalf("omitted filter = %+v", cfg.Filter)
+	}
+}
+
+func TestLoadRejectsInvalidFilter(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"wrong filter type", `[]`},
+		{"unknown filter key", `{"include":[{"field":"title","containing":["analyst"]}],"bogus":1}`},
+		{"unknown field", `{"include":[{"field":"bogus","containing":["x"]}]}`},
+		{"unknown field in exclusion", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"bogus","containing":["y"]}]}`},
+		{"unknown condition key", `{"include":[{"field":"title","containing":["x"],"bogus":1}]}`},
+		{"unknown exclusion condition key", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"title","containing":["y"],"bogus":1}]}`},
+		{"both matchers", `{"include":[{"field":"title","containing":["x"],"one_of":["remote"]}]}`},
+		{"no matcher", `{"include":[{"field":"title"}]}`},
+		{"text field with one_of", `{"include":[{"field":"title","one_of":["remote"]}]}`},
+		{"work mode with containing", `{"include":[{"field":"work_mode","containing":["remote"]}]}`},
+		{"empty token list", `{"include":[{"field":"title","containing":[]}]}`},
+		{"empty token", `{"include":[{"field":"title","containing":[""]}]}`},
+		{"whitespace token", `{"include":[{"field":"title","containing":["   \t"]}]}`},
+		{"unknown work mode", `{"include":[{"field":"work_mode","one_of":["bogus"]}]}`},
+		{"uppercase work mode", `{"include":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
+		{"exclusion wrong matcher", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"title","one_of":["remote"]}]}`},
+		{"exclusion work mode wrong matcher", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"work_mode","containing":["remote"]}]}`},
+		{"exclusion unknown work mode", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"work_mode","one_of":["bogus"]}]}`},
+		{"exclusion uppercase work mode", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"work_mode","one_of":["REMOTE"]}]}`},
+		{"exclusion empty token", `{"include":[{"field":"title","containing":["x"]}],"exclude":[{"field":"title","containing":[""]}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeTemp(t, withFilter(tc.raw)))
+			if err == nil {
+				t.Fatalf("Load succeeded, want error for %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), "filter") {
+				t.Fatalf("error = %q, want it to contain filter", err)
+			}
+		})
+	}
+}
+
 func TestLoadNotifications(t *testing.T) {
 	with := strings.Replace(validConfig, `"count_mismatch": true`,
 		`"count_mismatch": true,`+"\n    "+`"channels": [{"type":"ntfy","url":"http://127.0.0.1:9999/topic","timeout_seconds":7}]`, 1)
