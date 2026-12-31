@@ -1,5 +1,16 @@
 # TASKS — jobs-ingress
 
+## i005 — Config environment overrides (completed)
+
+- Add `JOBS_INGRESS_<UPPER_JSON_KEY>` overrides for every top-level config key,
+  applied after JSON decoding and before defaults/validation.
+- Support `_FILE` companions for secret-bearing values, strict parsing, trailing
+  CR/LF trimming, empty-path rejection, and `VAR`/`VAR_FILE` conflict errors.
+- Document environment precedence, list `null` clearing, `nats_creds_file`
+  companion naming, and `notify-test` config loading in README/SPEC.
+- Cover strings, integers, booleans, list fields, `_FILE` errors, and unknown
+  variable handling with offline tests.
+
 ## i004 — Notification channels / ntfy (completed)
 
 - Add configurable notification channel abstraction; implement only ntfy now,
