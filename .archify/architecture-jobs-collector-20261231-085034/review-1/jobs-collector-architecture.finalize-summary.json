@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/candidate.json",
+    "sha256": "01376fe2d3fe47831e78af36d2aa3800158dd554f2eec9d182299f3d6350e747",
+    "bytes": 24428
+  },
+  "artifact": {
+    "path": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/jobs-collector-architecture.html",
+    "sha256": "0476311bfbf0f28d453150331ffdfee2df6a9afb7aa3e1b1f8749db9984ad2b2",
+    "bytes": 952383
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "fail"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/browser-check-runtime",
+      "severity": "error",
+      "message": "browser-check could not complete its Chrome inspection.",
+      "subject": {
+        "artifact": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/jobs-collector-architecture.html"
+      },
+      "evidence": {
+        "reason": "Chrome DevTools write pipe failed: read ECONNRESET [ECONNRESET]\nChrome process: still running.\nChrome stderr:\n/home/agent/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome: error while loading shared libraries: libnspr4.so: cannot open shared object file: No such file or directory\nChrome transport: Node v26.15.0, libuv 1.52.1, linux; pid=196187, exitCode=null, signalCode=null.\nChrome read pipe: readable=true, ended=false, destroyed=false, receivedBytes=0, messages=0, bufferedBytes=0.\nChrome write pipe: writable=false, ended=false, destroyed=true, completedWrites=1, writtenBytes=50, bufferedBytes=0."
+      },
+      "supportedFixes": [
+        "resolve the reported Chrome inspection error, then rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/review-1/jobs-collector-architecture.finalize.json",
+    "summaryReceipt": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/review-1/jobs-collector-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/review-1/jobs-collector-architecture.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.5.0",
+    "availableVersion": "3.5.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-30T16:28:33.413Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2387,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}

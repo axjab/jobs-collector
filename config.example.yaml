@@ -1,5 +1,4 @@
 # jobs-collector example configuration.
-# YAML (.yaml or .yml) is canonical; .json is also accepted by suffix.
 
 paths:
   state_dir: /home/forge/src/jobs-collector/tmp

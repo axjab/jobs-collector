@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/candidate.json",
+    "sha256": "01376fe2d3fe47831e78af36d2aa3800158dd554f2eec9d182299f3d6350e747",
+    "bytes": 24428
+  },
+  "artifact": {
+    "path": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/jobs-collector-architecture.html",
+    "sha256": "0476311bfbf0f28d453150331ffdfee2df6a9afb7aa3e1b1f8749db9984ad2b2",
+    "bytes": 952383
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/review-2/jobs-collector-architecture.finalize.json",
+    "summaryReceipt": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/review-2/jobs-collector-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/review-2/jobs-collector-architecture.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "9096b6aec35673e5737f8c04a5d6acd761dad33b",
+    "count": 79
+  },
+  "codeAnalysisOffer": {
+    "action": "offer-code-analysis",
+    "reason": "Archify’s built-in Architecture Diagnosis adds component findings, a radial star map, and a rotatable 3D view of repository dependencies.",
+    "instruction": "Use the referenced pitch once per repository and wait for consent before starting.",
+    "dependencies": "installed",
+    "diagramButton": true,
+    "quality": "showcase",
+    "start": {
+      "argv": [
+        "/usr/local/bin/node",
+        "/home/agent/.agents/skills/archify/bin/archify.mjs",
+        "start",
+        "/tmp/jobs-collector-archify-verify",
+        "--ir",
+        "/home/agent/src/jobs-collector/.archify/architecture-jobs-collector-20261231-085034/candidate.json",
+        "--quality",
+        "showcase"
+      ]
+    },
+    "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.5.0",
+    "availableVersion": "3.5.0",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-30T16:28:33.413Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 16796,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1,
+      "routesOverSuggestedBends": 1,
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "from": "runner",
+            "to": "state",
+            "label": "state.json I/O",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "right": {
+            "from": "runner",
+            "to": "spool",
+            "label": "spool mode",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "point": [
+            757,
+            294
+          ],
+          "sharedNode": "runner"
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "from": "runner",
+            "to": "state",
+            "label": "state.json I/O",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "bends": 2,
+          "stretch": 1.374
+        },
+        {
+          "relationship": {
+            "from": "runner",
+            "to": "health",
+            "label": "health stats",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "bends": 3,
+          "stretch": 1
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "runner → state and runner → spool cross next to runner. If the approaches are hard to distinguish, move node state or spool so the two reach runner from different sides.",
+      "runner → state needs 2 bends. If the detour is confusing, move node runner or state to align their centers on one row or column.",
+      "runner → health needs 3 bends. If the detour is confusing, move node runner or health to align their centers on one row or column."
+    ],
+    "repair": "Trace each path to its arrowhead at desktop size. Keep clear paths and user-fixed geometry. Only if a path is hard to follow in an editable draft, try one placement repair from references/architecture-layout-repair.md and rerun finalize."
+  }
+}
