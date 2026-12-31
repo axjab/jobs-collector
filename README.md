@@ -47,11 +47,15 @@ Formatting and vetting are folded into `just check`; apply formatting with
 ```sh
 just check
 just build
-cp config.example.json config.json   # edit state_dir/inbox_dir to writable paths
-just run once config.json
+cp config.example.yaml config.yaml   # edit state_dir/inbox_dir to writable paths
+just run once config.yaml
 ```
 
-`config.example.json` targets `/var/lib/jobs-ingress`; for a non-root local run,
+Configuration files use `.yaml` or `.yml` as the canonical YAML format; `.json`
+remains accepted for compatibility. The format is selected by a case-sensitive
+filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
+any other suffix (including uppercase or none) is rejected.
+`config.example.yaml` targets `/var/lib/jobs-ingress`; for a non-root local run,
 point `state_dir` and `inbox_dir` at a writable directory. The daemon writes
 only inside those two directories. The default `delivery_mode: "spool"` writes
 atomic event files and optionally invokes `hook_cmd`; `hook_cmd: []` disables
@@ -79,8 +83,8 @@ Every top-level config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_STATE_DIR`, `nats_url` → `JOBS_COLLECTOR_NATS_URL`, `health_addr` →
 `JOBS_COLLECTOR_HEALTH_ADDR`. Environment values take precedence over the config
 file and are validated on load; an empty value disables `health_addr`. List
-fields (`hook_cmd`, `alert_cmd`, `notifications`, `sources`) take JSON arrays
-(or `null` to clear), for example
+fields (`hook_cmd`, `alert_cmd`, `notifications`, `sources`) still take JSON
+arrays (or `null` to clear) regardless of the config file format, for example
 `JOBS_COLLECTOR_HOOK_CMD='["/usr/local/bin/notify"]'`. Unrelated `JOBS_COLLECTOR_*`
 variables are ignored, and `--config` remains required.
 

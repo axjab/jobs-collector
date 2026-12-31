@@ -1273,9 +1273,9 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 }
 
 func TestConfigExampleValid(t *testing.T) {
-	cfg, err := config.Load("../../config.example.json")
+	cfg, err := config.Load("../../config.example.yaml")
 	if err != nil {
-		t.Fatalf("config.example.json invalid: %v", err)
+		t.Fatalf("config.example.yaml invalid: %v", err)
 	}
 	if cfg.StateDir != "/var/lib/jobs-ingress" || cfg.InboxDir != "/var/lib/jobs-ingress/inbox" ||
 		cfg.DeliveryMode != "nats" || cfg.NatsURL != "nats://127.0.0.1:4222" || len(cfg.HookCmd) != 0 ||

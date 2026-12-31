@@ -1,0 +1,54 @@
+# jobs-ingress example configuration.
+# YAML (.yaml or .yml) is canonical; .json is also accepted by suffix.
+
+# Runtime paths and polling.
+state_dir: /var/lib/jobs-ingress
+inbox_dir: /var/lib/jobs-ingress/inbox
+user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+fast_interval_seconds: 45
+full_interval_seconds: 3600
+request_timeout_seconds: 20
+max_retries: 3
+detail_min_interval_ms: 1000
+backfill_emit: false
+health_addr: "127.0.0.1:8080"
+
+# Delivery.
+delivery_mode: nats
+delivery_max_age_seconds: 86400
+outbox_max_events: 1000
+outbox_max_bytes: 67108864
+event_retention_seconds: 604800
+hook_timeout_seconds: 60
+hook_cmd: []
+nats_url: "nats://127.0.0.1:4222"
+nats_stream: JOBS
+nats_subject_prefix: jobs.posting
+nats_creds_file: ""
+nats_publish_timeout_seconds: 5
+alert_cmd: []
+
+# Notifications.
+notifications:
+  - type: ntfy
+    url: "https://ntfy.sh/jobs-alert"
+    timeout_seconds: 10
+notify_anomaly_cooldown_seconds: 3600
+notify_count_mismatch: false
+
+# Sources.
+sources:
+  - id: rbc
+    type: rbc
+    options:
+      base_url: "https://jobs.rbc.com"
+      slices:
+        - name: ottawa-gatineau
+          selected_fields:
+            city: [OTTAWA, GATINEAU]
+        - name: keywords-example
+          keywords: analyst
+  - id: scotiabank
+    type: scotiabank
+    options:
+      base_url: "https://jobs.scotiabank.com"

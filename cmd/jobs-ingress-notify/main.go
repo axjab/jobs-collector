@@ -34,7 +34,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var configPath, rawURL, msgType string
 	var listTypes bool
-	fs.StringVar(&configPath, "config", "", "path to JSON config file")
+	fs.StringVar(&configPath, "config", "", "path to YAML or JSON config file")
 	fs.StringVar(&rawURL, "url", "", "ntfy topic URL (overrides config/default)")
 	fs.StringVar(&msgType, "type", "event_emitted", "notification type to send (use --list to see all)")
 	fs.BoolVar(&listTypes, "list", false, "list supported notification types and exit")

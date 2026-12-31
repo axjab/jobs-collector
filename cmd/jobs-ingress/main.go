@@ -25,7 +25,7 @@ func run(args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var configPath string
 	var once, full bool
-	fs.StringVar(&configPath, "config", "", "path to JSON config file (required)")
+	fs.StringVar(&configPath, "config", "", "path to YAML or JSON config file (required)")
 	fs.BoolVar(&once, "once", false, "run a single cycle and exit")
 	fs.BoolVar(&full, "full", false, "force the full pass first (only with --once)")
 	fs.Usage = func() {

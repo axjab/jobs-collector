@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -73,25 +73,26 @@ func TestRunConfigUsesConfiguredNotificationURL(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	cfg := map[string]any{
-		"state_dir":               filepath.Join(dir, "state"),
-		"inbox_dir":               filepath.Join(dir, "inbox"),
-		"user_agent":              "Test/1.0",
-		"fast_interval_seconds":   45,
-		"full_interval_seconds":   3600,
-		"request_timeout_seconds": 20,
-		"max_retries":             0,
-		"detail_min_interval_ms":  0,
-		"backfill_emit":           false,
-		"notifications":           []map[string]any{{"type": "ntfy", "url": srv.URL + "/configured-topic", "timeout_seconds": 2}},
-		"sources":                 []map[string]any{{"id": "rbc", "type": "rbc", "options": map[string]any{}}},
-	}
-	data, err := json.Marshal(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	configPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+	cfg := fmt.Sprintf(`state_dir: %q
+inbox_dir: %q
+user_agent: "Test/1.0"
+fast_interval_seconds: 45
+full_interval_seconds: 3600
+request_timeout_seconds: 20
+max_retries: 0
+detail_min_interval_ms: 0
+backfill_emit: false
+notifications:
+  - type: ntfy
+    url: %q
+    timeout_seconds: 2
+sources:
+  - id: rbc
+    type: rbc
+    options: {}
+`, filepath.Join(dir, "state"), filepath.Join(dir, "inbox"), srv.URL+"/configured-topic")
+	configPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer

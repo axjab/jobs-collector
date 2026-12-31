@@ -42,7 +42,7 @@ explicit and never part of `just check`.
 - `cmd/jobs-ingress/` — CLI flags, signals, exit codes.
 - `cmd/jobs-ingress-notify/` — real notification test command used by
   `just notify-test`.
-- `internal/config/` — strict JSON config loading/validation (`sources`,
+- `internal/config/` — strict YAML/JSON config loading/validation (`sources`,
   delivery, hook, NATS, notifications and retention settings) plus
   `JOBS_COLLECTOR_*` env overrides.
 - `internal/source/` — source identity (`PostingID`, `SplitID`), `HTTPSettings`
