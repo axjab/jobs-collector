@@ -5,6 +5,8 @@ paths:
   state_dir: /home/forge/src/jobs-collector/tmp
   inbox_dir: /home/forge/src/jobs-collector/tmp/inbox
 
+health: { addr: "127.0.0.1:8080" }
+
 polling:
   fast_interval_seconds: 45
   full_interval_seconds: 3600
