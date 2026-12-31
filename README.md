@@ -71,6 +71,27 @@ for one hour (`notify_anomaly_cooldown_seconds`), and the recurring
 `count_mismatch` warning is notification-silent unless `notify_count_mismatch`
 is set to `true`.
 
+Every top-level config key can be overridden with an environment variable named
+`JOBS_INGRESS_` plus the upper-cased JSON key: `state_dir` →
+`JOBS_INGRESS_STATE_DIR`, `nats_url` → `JOBS_INGRESS_NATS_URL`, `health_addr` →
+`JOBS_INGRESS_HEALTH_ADDR`. Environment values take precedence over the config
+file and are validated on load; an empty value disables `health_addr`. List
+fields (`hook_cmd`, `alert_cmd`, `notifications`, `sources`) take JSON arrays
+(or `null` to clear), for example
+`JOBS_INGRESS_HOOK_CMD='["/usr/local/bin/notify"]'`. Unrelated `JOBS_INGRESS_*`
+variables are ignored, and `--config` remains required.
+
+For secrets, any of those variables can be supplied from a file instead by
+setting its `_FILE` companion, such as `JOBS_INGRESS_NATS_URL_FILE`, or
+`JOBS_INGRESS_NOTIFICATIONS_FILE` holding a JSON array whose notification URL
+stays out of the environment. The file content becomes the value with trailing
+CR/LF removed. Setting both `VAR` and `VAR_FILE` is an error, an empty `_FILE`
+path is rejected, and unreadable files fail config load naming the `_FILE`
+variable. `JOBS_INGRESS_NATS_CREDS_FILE` directly overrides `nats_creds_file`;
+its file-backed companion is `JOBS_INGRESS_NATS_CREDS_FILE_FILE`.
+`just notify-test <config>` also loads through `config.Load`, so environment
+overrides apply when testing with a config file.
+
 ## Development
 
 Unit tests use `testdata/` fixtures and `httptest` only; they make zero live

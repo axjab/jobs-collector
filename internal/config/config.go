@@ -80,30 +80,41 @@ type Config struct {
 	Sources                      []SourceConfig       `json:"sources"`
 }
 
-// Load reads and validates a JSON config file.
+// Load reads a JSON config file, applies JOBS_INGRESS_* environment overrides,
+// applies defaults, and validates the resulting config.
 func Load(path string) (Config, error) {
 	var cfg Config
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return cfg, err
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
+	if err := decodeStrictJSON(bytes.NewReader(data), &cfg); err != nil {
 		return cfg, fmt.Errorf("config: %w", err)
 	}
-	var trailing any
-	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return cfg, errors.New("config: unexpected trailing data")
-		}
-		return cfg, fmt.Errorf("config: %w", err)
+	if err := applyEnvOverrides(&cfg); err != nil {
+		return cfg, err
 	}
 	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+func decodeStrictJSON(r io.Reader, out any) error {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(out); err != nil {
+		return err
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return errors.New("unexpected trailing data")
+		}
+		return err
+	}
+	return nil
 }
 
 func (cfg *Config) applyDefaults() {

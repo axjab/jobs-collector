@@ -39,6 +39,11 @@ const validConfig = `{
   ]
 }`
 
+func validConfigWithHealth(addr string) string {
+	return strings.Replace(validConfig, `"alert_cmd": [],`,
+		`"alert_cmd": [],`+"\n  "+`"health_addr": "`+addr+`",`, 1)
+}
+
 func writeTemp(t *testing.T, content string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -76,9 +81,7 @@ func TestLoadValid(t *testing.T) {
 	}
 	for _, addr := range []string{"127.0.0.1:8080", "[::1]:0"} {
 		t.Run("health_addr "+addr, func(t *testing.T) {
-			withAddr := strings.Replace(validConfig, `"alert_cmd": [],`,
-				`"alert_cmd": [],`+"\n  "+`"health_addr": "`+addr+`",`, 1)
-			c, err := Load(writeTemp(t, withAddr))
+			c, err := Load(writeTemp(t, validConfigWithHealth(addr)))
 			if err != nil {
 				t.Fatalf("Load health_addr %q: %v", addr, err)
 			}
