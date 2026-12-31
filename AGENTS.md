@@ -24,6 +24,7 @@ just run <config>           # foreground loop
 just run once <config>      # one cycle
 just run full <config>      # forced full cycle
 just notify-test [config]   # send a real test notification (default ntfy topic)
+just release                # interactive wizard for publishing a GitHub release
 node tools/capture-diagram-gif.mjs --fps 50 --duration 4.8 --out docs/architecture.gif  # regenerate diagram GIF
 ```
 
@@ -33,7 +34,7 @@ explicit and never part of `just check`.
 
 ## Layout
 
-- `justfile` — command center; `tools/` — check/run scripts plus
+- `justfile` — command center; `tools/` — check/run/release scripts plus
   `capture-diagram-gif.mjs` (deterministic live-HTML capture of
   `docs/daemon-architecture.html` to `docs/architecture.gif`; needs
   Chrome/Chromium and ffmpeg).
@@ -82,4 +83,5 @@ explicit and never part of `just check`.
 - Notification channels are best-effort and must not change event/delivery
   state; only ntfy is implemented now, with future channels added behind the
   `notify.Channel` interface.
+- Publishing a release (`just release`) is explicit and never part of `just check`.
 - Do not edit archived iteration files outside this repository.

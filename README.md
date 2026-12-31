@@ -31,6 +31,7 @@ the daemon binary; state and inbox paths always come from the config file.
 | `just run once <config>` | Run one cycle and exit (full pass first while backfill is pending) |
 | `just run full <config>` | Force one full pass and exit (`--once --full`) |
 | `just notify-test [config] [--url URL] [--type TYPE]` | Send one realistic notification of the selected type; `--list` shows all types |
+| `just release` | Interactive wizard to publish a GitHub release via `gh` (tag, notes, pre-release, optional binary) |
 | `just clean` | Remove `bin/` |
 
 On an interactive terminal, daemon logs render inline as human-readable lines

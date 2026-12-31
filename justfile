@@ -6,6 +6,7 @@
 #   check                         verify interface, docs, scripts, gofmt, build, vet and tests
 #   run [loop|once|full] CONFIG   run the daemon loop, one cycle, or forced full cycle
 #   notify-test [CONFIG] [--url URL] [--type TYPE] send one real test notification
+#   release                       publish a GitHub release through an interactive wizard
 #   clean                         remove build artifacts
 #
 # Settings: CONFIG is a path to a .yaml, .yml, or .json config file; see config.example.yaml.
@@ -43,6 +44,12 @@ run *args: build
 [positional-arguments]
 notify-test *args:
     @go run ./cmd/jobs-collector-notify "$@"
+
+# Publish a GitHub release through an interactive wizard
+[no-exit-message]
+[positional-arguments]
+release *args:
+    @exec tools/release.sh "$@"
 
 # Remove build artifacts
 clean:
