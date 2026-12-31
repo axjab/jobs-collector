@@ -8,7 +8,7 @@
 #   notify-test [CONFIG] [--url URL] [--type TYPE] send one real test notification
 #   clean                         remove build artifacts
 #
-# Settings: CONFIG is a path to a JSON config file; see config.example.json.
+# Settings: CONFIG is a path to a .yaml, .yml, or .json config file; see config.example.yaml.
 # State and inbox paths live in that config, not in this justfile.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
@@ -32,7 +32,7 @@ test *pkgs:
 check:
     @tools/check.sh
 
-# Run the daemon: loop (default), once, or full (e.g. `just run once config.json`)
+# Run the daemon: loop (default), once, or full (e.g. `just run once config.yaml`)
 [no-exit-message]
 [positional-arguments]
 run *args: build

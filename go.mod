@@ -8,6 +8,7 @@ require (
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/nats-io/nats.go v1.56.0
+	go.yaml.in/yaml/v4 v4.0.0
 )
 
 require (

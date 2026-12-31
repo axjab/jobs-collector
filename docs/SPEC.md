@@ -110,55 +110,54 @@ jobs-ingress --config <path> [--once] [--full]
   NATS stream incompatibility); 2 usage error.
 - Single instance: non-blocking `flock` on `{state_dir}/lock`.
 
-## Config (JSON with `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
+## Config (YAML with JSON compatibility, `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
 
-```json
-{
-  "state_dir": "/var/lib/jobs-ingress",
-  "inbox_dir": "/var/lib/jobs-ingress/inbox",
-  "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  "fast_interval_seconds": 45,
-  "full_interval_seconds": 3600,
-  "request_timeout_seconds": 20,
-  "max_retries": 3,
-  "detail_min_interval_ms": 1000,
-  "backfill_emit": false,
-  "delivery_mode": "spool",
-  "delivery_max_age_seconds": 86400,
-  "outbox_max_events": 1000,
-  "outbox_max_bytes": 67108864,
-  "event_retention_seconds": 604800,
-  "hook_timeout_seconds": 60,
-  "hook_cmd": [],
-  "nats_url": "",
-  "nats_stream": "JOBS",
-  "nats_subject_prefix": "jobs.posting",
-  "nats_creds_file": "",
-  "nats_publish_timeout_seconds": 5,
-  "alert_cmd": [],
-  "health_addr": "127.0.0.1:8080",
-  "notifications": [
-    {
-      "type": "ntfy",
-      "url": "https://ntfy.sh/jobs-alert",
-      "timeout_seconds": 10
-    }
-  ],
-  "notify_anomaly_cooldown_seconds": 3600,
-  "notify_count_mismatch": false,
-  "sources": [
-    {
-      "id": "rbc",
-      "type": "rbc",
-      "options": {
-        "base_url": "https://jobs.rbc.com",
-        "slices": [
-          {"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}
-        ]
-      }
-    }
-  ]
-}
+YAML is the canonical configuration format. `config.Load` selects the format
+by lowercase filename suffix: `.yaml` and `.yml` decode as strict YAML (exactly
+one document, unique mapping keys), `.json` remains accepted and decodes as
+strict JSON, and any other suffix (including none) is rejected with
+`config: unsupported config file extension ...`. Both formats reject unknown
+fields and trailing data and share the same schema and defaults.
+
+```yaml
+state_dir: /var/lib/jobs-ingress
+inbox_dir: /var/lib/jobs-ingress/inbox
+user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+fast_interval_seconds: 45
+full_interval_seconds: 3600
+request_timeout_seconds: 20
+max_retries: 3
+detail_min_interval_ms: 1000
+backfill_emit: false
+delivery_mode: spool
+delivery_max_age_seconds: 86400
+outbox_max_events: 1000
+outbox_max_bytes: 67108864
+event_retention_seconds: 604800
+hook_timeout_seconds: 60
+hook_cmd: []
+nats_url: ""
+nats_stream: JOBS
+nats_subject_prefix: jobs.posting
+nats_creds_file: ""
+nats_publish_timeout_seconds: 5
+alert_cmd: []
+health_addr: "127.0.0.1:8080"
+notifications:
+  - type: ntfy
+    url: "https://ntfy.sh/jobs-alert"
+    timeout_seconds: 10
+notify_anomaly_cooldown_seconds: 3600
+notify_count_mismatch: false
+sources:
+  - id: rbc
+    type: rbc
+    options:
+      base_url: "https://jobs.rbc.com"
+      slices:
+        - name: ottawa-gatineau
+          selected_fields:
+            city: [OTTAWA, GATINEAU]
 ```
 
 Defaults for omitted optional delivery fields: `delivery_mode:"spool"`,
@@ -183,7 +182,7 @@ contain `type` (currently only `"ntfy"`), optional `url` (must be an absolute
 `timeout_seconds` (default 10, must be positive). Explicit `"notifications": []`
 disables notifications; omitting the field enables the default ntfy channel.
 
-After JSON decoding and before defaults and validation, `config.Load` applies
+After file decoding and before defaults and validation, `config.Load` applies
 environment overrides for any top-level config key whose variable
 `JOBS_COLLECTOR_<UPPER_JSON_KEY>` is present (for example `state_dir` →
 `JOBS_COLLECTOR_STATE_DIR`, `nats_url` → `JOBS_COLLECTOR_NATS_URL`, `health_addr` →
@@ -192,7 +191,7 @@ environment overrides for any top-level config key whose variable
 booleans use Go `strconv.ParseBool` syntax; list fields (`hook_cmd`,
 `alert_cmd`, `notifications`, `sources`) accept JSON arrays, and JSON `null`
 clears the list (same as in the config file). Environment
-values take precedence over the JSON file; defaults and all validation rules
+values take precedence over the config file; defaults and all validation rules
 apply unchanged. Values that break a config rule fail with that rule's usual
 config-key message, while unparseable environment values, unreadable `_FILE`
 paths and `VAR`/`VAR_FILE` conflicts fail config load naming the variable.
@@ -713,11 +712,11 @@ caps are 2 MiB search/detail and 64 MiB streaming feed.
 
 ## Deployment
 
-Checked-in `config.example.json` targets `state_dir: "/var/lib/jobs-ingress"`,
+Checked-in `config.example.yaml` targets `state_dir: "/var/lib/jobs-ingress"`,
 `inbox_dir: "/var/lib/jobs-ingress/inbox"`, `delivery_mode: "nats"`,
 `nats_url: "nats://127.0.0.1:4222"`, `hook_cmd: []`,
 `health_addr: "127.0.0.1:8080"`, `notifications: [{"type":"ntfy"}]` targeting
-`https://ntfy.sh/jobs-alert`, and one `rbc` source. The default delivery
+`https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The default delivery
 mode is still `spool`; NATS users configure `delivery_mode:"nats"` and `nats_*`.
 Future systemd deploy artifact name is `jobs-ingress.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.

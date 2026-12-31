@@ -66,11 +66,14 @@ sudo install -m 0755 -o root -g root bin/jobs-ingress /usr/local/bin/jobs-ingres
 ## 5. Configure
 
 ```sh
-sudo cp config.example.json /etc/jobs-ingress/config.json
-sudo chown root:jobs-ingress /etc/jobs-ingress/config.json
-sudo chmod 0640 /etc/jobs-ingress/config.json
-sudoedit /etc/jobs-ingress/config.json
+sudo cp config.example.yaml /etc/jobs-ingress/config.yaml
+sudo chown root:jobs-ingress /etc/jobs-ingress/config.yaml
+sudo chmod 0640 /etc/jobs-ingress/config.yaml
+sudoedit /etc/jobs-ingress/config.yaml
 ```
+
+YAML (`.yaml` or `.yml`) is the canonical config format; `.json` remains
+accepted by filename suffix.
 
 Decisions to make in the config:
 
@@ -93,7 +96,7 @@ Decisions to make in the config:
   and `keywords`/`selected_fields` are adapter options.
 - **Notifications:** the example sends to the public ntfy topic
   `https://ntfy.sh/jobs-alert`. Change it to a private topic you control, or set
-  `"notifications": []` to disable them. Notifications are best-effort and
+  `notifications: []` to disable them. Notifications are best-effort and
   never affect event delivery or exit codes.
 - **Health:** keep `health_addr: "127.0.0.1:8080"` for a local probe, change the
   port if occupied, or set it to `""` to disable. A bind failure is fatal.
@@ -110,8 +113,8 @@ Secrets and overrides: any top-level key can be set via
 `JOBS_COLLECTOR_NOTIFICATIONS` as a JSON array). To keep secrets out of the
 environment, set the `_FILE` companion (e.g. `JOBS_COLLECTOR_NATS_URL_FILE`,
 `JOBS_COLLECTOR_NOTIFICATIONS_FILE`) pointing to a file readable by the service
-user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The JSON
-config file is always required.
+user, mode `0600`. Setting both `VAR` and `VAR_FILE` is an error. The config
+file is always required.
 
 ## 6. Pre-install smoke test
 
@@ -120,7 +123,7 @@ systemd unit is active: the daemon holds an exclusive non-blocking `flock` on
 `{state_dir}/lock`, and a second instance exits `1` with `state: lock held`.
 
 ```sh
-sudo -u jobs-ingress /usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.json --once --full
+sudo -u jobs-ingress /usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.yaml --once --full
 echo $?    # 0 = cycle completed; 1 = fatal (config/state/I/O/lock/NATS incompatibility/health bind); 2 = usage
 sudo -u jobs-ingress test -d /var/lib/jobs-ingress/inbox && echo inbox-ok
 ```
@@ -133,8 +136,8 @@ binary interface, `jobs-ingress` with no arguments must exit `2`.
 Optional live notification test (sends a real message; not part of `just check`):
 
 ```sh
-just notify-test /etc/jobs-ingress/config.json --list
-just notify-test /etc/jobs-ingress/config.json --type anomaly
+just notify-test /etc/jobs-ingress/config.yaml --list
+just notify-test /etc/jobs-ingress/config.yaml --type anomaly
 ```
 
 ## 7. Create the systemd unit **[admin-created]**
@@ -152,7 +155,7 @@ After=network-online.target
 Type=simple
 User=jobs-ingress
 Group=jobs-ingress
-ExecStart=/usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.json
+ExecStart=/usr/local/bin/jobs-ingress --config /etc/jobs-ingress/config.yaml
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM

@@ -56,19 +56,15 @@ a 64 MiB decoded streaming feed cap, detail throttling, and no cross-endpoint
 
 Configuration snippet:
 
-```json
-{
-  "id": "scotiabank",
-  "type": "scotiabank",
-  "options": {
-    "base_url": "https://jobs.scotiabank.com"
-  }
-}
+```yaml
+id: scotiabank
+type: scotiabank
+options:
+  base_url: "https://jobs.scotiabank.com"
 ```
 
-This source is intentionally **not** added to `config.example.json`: sources
-have no `enabled` flag, so including it there would enable another live site by
-default.
+The checked-in config.example.yaml includes both RBC and Scotiabank; sources
+have no enabled flag, so the example enables both live sites.
 
 Live acceptance on 2026-12-31 UTC (outside unit tests, ephemeral config with
 `delivery_mode:"spool"`, `backfill_emit:false`, `notifications:[]`,

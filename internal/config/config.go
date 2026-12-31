@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -48,8 +49,8 @@ type SourceConfig struct {
 	Options json.RawMessage `json:"options"`
 }
 
-// Config is the daemon configuration loaded from JSON. Unknown fields are
-// rejected.
+// Config is the daemon configuration loaded from strict YAML or JSON. Unknown
+// fields are rejected.
 type Config struct {
 	StateDir                     string               `json:"state_dir"`
 	InboxDir                     string               `json:"inbox_dir"`
@@ -80,16 +81,31 @@ type Config struct {
 	Sources                      []SourceConfig       `json:"sources"`
 }
 
-// Load reads a JSON config file, applies JOBS_COLLECTOR_* environment overrides,
-// applies defaults, and validates the resulting config.
+// Load reads a strict YAML or JSON config file, applies JOBS_COLLECTOR_*
+// environment overrides, applies defaults, and validates the resulting config.
+// The file format is selected by lowercase extension: .yaml and .yml decode as
+// YAML, .json decodes as JSON, and any other extension is rejected.
 func Load(path string) (Config, error) {
 	var cfg Config
+	ext := filepath.Ext(path)
+	var decodeErr error
+	switch ext {
+	case ".json":
+	case ".yaml", ".yml":
+	default:
+		return cfg, fmt.Errorf("config: unsupported config file extension %q (want .json, .yaml, or .yml)", ext)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return cfg, err
 	}
-	if err := decodeStrictJSON(bytes.NewReader(data), &cfg); err != nil {
-		return cfg, fmt.Errorf("config: %w", err)
+	if ext == ".json" {
+		decodeErr = decodeStrictJSON(bytes.NewReader(data), &cfg)
+	} else {
+		decodeErr = decodeStrictYAML(data, &cfg)
+	}
+	if decodeErr != nil {
+		return cfg, fmt.Errorf("config: %w", decodeErr)
 	}
 	if err := applyEnvOverrides(&cfg); err != nil {
 		return cfg, err
