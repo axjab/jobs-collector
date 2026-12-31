@@ -79,9 +79,7 @@ and provider-specific scraping languages.
 
 ## Constraints
 
-- Single host, one OS user, Go 1.26. External Go modules are limited to the
-  existing `internal/termui` presentation dependencies and the official NATS Go
-  client (`github.com/nats-io/nats.go`) used only by the optional NATS sink.
+- Single host, one OS user, Go 1.26.
 - The daemon writes only inside configured `state_dir` and `inbox_dir`.
 - Config requires explicit paths; no daemon code introduces `/var/lib` defaults
   or reads `/var/lib/rbc-jobs`.
