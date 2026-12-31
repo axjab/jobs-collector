@@ -38,8 +38,8 @@ explicit and never part of `just check`.
   `capture-diagram-gif.mjs` (deterministic live-HTML capture of
   `docs/daemon-architecture.html` to `docs/architecture.gif`; needs
   Chrome/Chromium and ffmpeg).
-- `docs/` — specification (`SPEC.md`), task list and checklist, and provider
-  investigation notes (`PROVIDER_NOTES.md`).
+- `docs/` — specification (`SPEC.md`), installation playbook (`INSTALL.md`), and
+  architecture diagram (`daemon-architecture.html`, `architecture.gif`).
 - `cmd/jobs-collector/` — CLI flags, signals, exit codes.
 - `cmd/jobs-collector-notify/` — real notification test command used by
   `just notify-test`.

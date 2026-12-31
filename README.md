@@ -7,8 +7,8 @@ at-least-once with a configurable deadline: the default local spool with an
 optional hook, or an optional NATS JetStream sink. RBC and Scotiabank adapters
 are implemented; the daemon itself is provider-neutral. Best-effort
 notifications can be sent to configured channels (ntfy is implemented).
-Contracts are authoritative in `docs/SPEC.md`; provider investigation notes are
-in `docs/PROVIDER_NOTES.md`.
+Contracts are authoritative in `docs/SPEC.md`; installation steps are in
+`docs/INSTALL.md`.
 
 ## Architecture
 
@@ -67,8 +67,8 @@ atomic event files and optionally invokes `delivery.hook.cmd`;
 `health.addr` (for example `127.0.0.1:8080`) to enable the opt-in `GET /health`
 heartbeat; leave it empty to disable it. Add more providers under `sources` with
 registered adapter types; `type` selects the adapter (`rbc`, `scotiabank`).
-Scotiabank configuration and provider probe notes are in
-`docs/PROVIDER_NOTES.md`. Notifications default to `type:"ntfy"` at
+Scotiabank configuration is shown in `config.example.yaml`; adapter contracts
+are in `docs/SPEC.md`. Notifications default to `type:"ntfy"` at
 `https://ntfy.sh/jobs-alert`; override `notifications.channels[].url` or set
 `notifications.channels: []` to disable. Run `just notify-test` (optionally with
 a config path, `--url`, and `--type`) to send a real sample notification through
@@ -121,9 +121,8 @@ Unit tests use `testdata/` fixtures and `httptest` only; they make zero live
 network calls (including no live NATS, RBC or Scotiabank calls). Live acceptance
 against a provider is explicit and never part of `just check` or unit tests.
 
-Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md`,
-provider investigation notes in `docs/PROVIDER_NOTES.md`, and iteration notes in
-`docs/`.
+Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md` and
+installation steps in `docs/INSTALL.md`.
 
 ## Roadmap (later)
 
