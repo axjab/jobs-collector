@@ -56,7 +56,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if opts.shortHelp {
-		printShortUsage(stdout, fs)
+		printShortUsage(stdout)
 		return 0
 	}
 	if fs.NArg() > 0 {
@@ -94,7 +94,7 @@ func parseCLIFlags(args []string, stderr io.Writer) (*flag.FlagSet, cliOptions, 
 	fs.BoolVar(&opts.shortHelp, "h", false, "print short usage and exit")
 	fs.BoolVar(&opts.longHelp, "help", false, "print long manual-style help and exit")
 	fs.Usage = func() {
-		printShortUsage(fs.Output(), fs)
+		printShortUsage(fs.Output())
 	}
 	if err := fs.Parse(args); err != nil {
 		return fs, opts, 2
@@ -193,14 +193,6 @@ func describeFilter(cfg config.Config) string {
 		return fmt.Sprintf("inline (%d include, %d exclude)", len(cfg.Filter.Include), len(cfg.Filter.Exclude))
 	}
 	return "none (matches all)"
-}
-
-func printShortUsage(w io.Writer, fs *flag.FlagSet) {
-	fmt.Fprint(w, "usage: jobs-collector [--config <path>] [--once] [--full]\n       jobs-collector run [--config <path>] [--once] [--full]\n       jobs-collector validate [--config <path>]\n       jobs-collector -h | --help\n")
-	old := fs.Output()
-	fs.SetOutput(w)
-	fs.PrintDefaults()
-	fs.SetOutput(old)
 }
 
 func writeError(w io.Writer, err error) {

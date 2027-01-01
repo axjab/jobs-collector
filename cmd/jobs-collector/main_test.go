@@ -88,17 +88,37 @@ func TestRunShortHelpPrintsUsage(t *testing.T) {
 	}
 	out := stdout.String()
 	for _, want := range []string{
-		"usage: jobs-collector [--config <path>]",
-		"jobs-collector run [--config <path>]",
+		"jobs-collector run [--config <path>] [--once] [--full]",
 		"jobs-collector validate [--config <path>]",
-		"-config",
-		"-h\t",
-		"-help\n",
-		"print long manual-style help and exit",
+		"Validate silently, then run the daemon",
+		"Validate config and filter, print the summary, exit 0/1/2",
+		"On a terminal, show config and prompt yes/no/help",
+		"  --config <path>  YAML or JSON config file",
+		"  --once           Run one cycle and exit",
+		"  --full           Force the full pass first (requires --once)",
+		"  -h               Print this short help and exit",
+		"  --help           Print the full manual and exit",
+		"EXAMPLES",
+		"jobs-collector run --once --full --config config.yaml",
+		"Run 'jobs-collector --help' for",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("short help missing %q; output=%s", want, out)
 		}
+	}
+	commands := strings.Index(out, "COMMANDS")
+	options := strings.Index(out, "OPTIONS")
+	if commands < 0 || options < 0 || commands > options {
+		t.Fatalf("subcommands must be the first section; output=%s", out)
+	}
+	if strings.Contains(out, "\t") {
+		t.Fatalf("short help should be space-aligned, not tab-separated: %q", out)
+	}
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("non-terminal short help contains ANSI escapes: %q", out)
+	}
+	if !strings.HasSuffix(out, "\n") {
+		t.Fatalf("short help must end with a newline: %q", out)
 	}
 	if strings.Contains(out, "CONFIG LOAD ORDER") {
 		t.Fatalf("short help unexpectedly contains long manual: %s", out)
