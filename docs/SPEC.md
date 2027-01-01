@@ -97,6 +97,7 @@ and provider-specific scraping languages.
 ```text
 jobs-collector [--config <path>] [--once] [--full]
 jobs-collector run [--config <path>] [--once] [--full]
+jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>
 jobs-collector validate [--config <path>]
 jobs-collector -h | --help
 ```
@@ -109,6 +110,44 @@ jobs-collector -h | --help
   validation summary. Errors still print. Existing flag-only invocations
   (`jobs-collector --config <path> [--once] [--full]`) remain supported and
   behave like `run`.
+- `run <posting-url>` requires exactly one full posting URL and processes only
+  that URL through the live pipeline. `--source <id>` is optional and overrides
+  source inference; when omitted, conversion tries every configured URL-capable
+  provider without fetching, and the URL must match exactly one source.
+  `--fresh` is optional and runs with isolated temporary state and spool
+  subdirectories under the configured paths (removed on exit), bypassing the
+  persistent seen check and state lock so it can run beside a running daemon;
+  configured state, pending deliveries, and spool files are untouched. Extra
+  operands, `--source`/`--fresh` without a posting URL, `--once`/`--full` with a
+  posting URL, and `--source`/`--fresh` outside `run` exit `2` before config
+  loading. Config and filter resolution match ordinary `run`, including
+  environment overrides and startup default filter discovery. The selected or
+  inferred provider must be configured and implement direct URL conversion; the
+  URL is converted to its source-qualified posting ID
+  (`<source>:<external-id>`) before state or spool paths are opened. Missing
+  source, unsupported provider capability, zero matches, ambiguous matches,
+  bare native IDs, and invalid URL errors exit `1` and leave runtime paths
+  untouched. Only the target posting is added as a new discovery candidate:
+  provider `Fast`/`Full` are never called, provider
+  `backfill_done`/`last_fast_at`/`last_full_at` are not modified, and no
+  `/health` listener is started. Due pending deliveries still run before exit.
+  Dedup is the normal persistent v4 state ledger: an already-seen target is not
+  enriched, re-evaluated, or re-emitted (logging `targeted_pass` with
+  `already_seen:true`), and a filtered target remains seen so testing a changed
+  filter requires fresh `paths.state_dir` and `paths.spool_dir`. With
+  `--fresh`, the run uses isolated temporary state and spool subdirectories
+  that are removed on exit: the target is always processed with a new event
+  ID, configured state and spool files are untouched, and the configured state
+  lock is not taken; delivery and notifications still use configured sinks,
+  and a filtered result is still suppressed. An allowed targeted run performs
+  live side effects (one immutable event, configured local-spool (optional
+  hook) or NATS delivery, and configured notifications for real); an
+  intentionally filtered targeted run records `delivery_status:"filtered"` and
+  creates no event file, hook call, or posting notification. Every newly
+  processed target logs `filter_evaluation` and `targeted_pass` as described
+  under structured logs, with discovery `"targeted"`. Filtered, already-seen,
+  outbox-blocked, and per-item or delivery failures exit `0`; invalid config,
+  target selection or URL conversion, state, and lock errors exit `1`.
 - Bare `jobs-collector` with no arguments on a terminal shows the same config
   and filter summary and prompts with the verbatim options `yes`, `no`, `help`
   (default `no`). `yes` runs the daemon, `no` exits `0`, and `help` prints the
@@ -125,9 +164,13 @@ jobs-collector -h | --help
   5. `/etc/jobs-collector/config.yaml` (also `.yml`/`.json`).
   An explicit `--config` or `JOBS_COLLECTOR_CONFIG` path is used as-is; a
   missing file is an error and does not fall back to default locations.
-- `--full` only with `--once`; `-h` prints short usage and flags and `--help`
-  prints the embedded man-style long help (including configuration load order,
-  environment overrides, and standalone filter-file syntax); both exit 0.
+- `--full` only with `--once`; `--once` and `--full` are only valid with `run`
+  (including legacy flag-only invocation), are rejected by `validate`, and
+  cannot be combined with a targeted posting URL; `--source` and `--fresh`
+  require a posting URL on `run` and are rejected otherwise; `-h` prints short
+  usage and flags and `--help` prints the embedded man-style long help
+  (including configuration load order, environment overrides, and standalone
+  filter-file syntax); both exit 0.
 - `--once` runs one cycle: for each source in sorted ID order, full pass when
   `--full` or provider `backfill_done == false`; then fast pass for each source;
   then due pending deliveries; then NATS audit cleanup; health success is marked
@@ -781,9 +824,10 @@ timeout 30s; alert failures log `alert_failed` with `kind`, `source`, and
 Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `info|warn|error`, `event`, `message`, plus scalar context. Info events:
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
-`event_filtered`, `filter_file_discovered`, `filter_reloaded`, `hook_ok`,
-`event_spooled`, `nats_published`, `nats_connected`, `nats_stream_ready`,
-`outbox_resumed`, `run_done`.
+`event_filtered`, `filter_evaluation`, `targeted_pass`,
+`filter_file_discovered`, `filter_reloaded`, `hook_ok`, `event_spooled`,
+`nats_published`, `nats_connected`, `nats_stream_ready`, `outbox_resumed`,
+`run_done`.
 Warning/error events:
 `anomaly`, `filter_empty`, `filter_reload_failed`, `invalid_item`, `detail_failed`, `hook_failed`,
 `nats_unavailable`, `nats_stream_failed`, `nats_publish_failed`, `delivery_sink_mismatch`,
@@ -792,6 +836,18 @@ Warning/error events:
  `health_server_failed`, `health_shutdown_failed`.
 `event_filtered` carries exactly `posting_id`, `source`, and `discovery`; it must
 never include posting description text, matched text, or filter tokens.
+`filter_evaluation` is emitted only by a targeted `run <posting-url>` for each
+newly processed target before the filter decision, with message `targeted
+posting filter evaluated` and fields `source`, `posting_id`, `url`, `title`,
+`company`, `locations`, `work_mode`, `detail_complete`, and `filter`. `filter`
+carries `allowed`, `reason` (`allowed`, `no_include_match`, or `excluded`), and
+non-nil `include`/`exclude` arrays of `{index, field, matcher, matched}`
+condition results with zero-based indexes; it never includes description text,
+`extra`, or include/exclude token values. `targeted_pass` is logged once per
+targeted run with message `targeted posting completed`, fields `source`,
+`posting_id`, `discovery:"targeted"`, `new` (`0` or `1`), and conditionally
+`already_seen`, `fresh`, `filtered`, or `outbox_full`. Ordinary daemon runs emit
+neither event.
 `filter_empty` is logged at warn when an explicit filter has no conditions and
 therefore matches every posting (at startup or after a reload).
 `filter_file_discovered` is logged at info with `path` when startup discovers a

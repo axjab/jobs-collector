@@ -64,3 +64,9 @@ type Provider interface {
 	Posting(Item) event.Posting
 	Enrich(context.Context, Item) (event.Posting, error)
 }
+
+// URLItemProvider is an optional adapter capability that converts one direct
+// posting URL into an Item without performing discovery or fetching detail.
+type URLItemProvider interface {
+	ItemFromURL(rawURL string) (Item, error)
+}

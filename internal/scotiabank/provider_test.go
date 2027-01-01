@@ -520,6 +520,72 @@ func TestPostingFallback(t *testing.T) {
 	}
 }
 
+func TestItemFromURLTargetEscaping(t *testing.T) {
+	const targetPath = "/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southga%20te-Shopping-Centre-ON-K1V8R9/609148417/"
+	var requests atomic.Int32
+	var gotRequestURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		gotRequestURI = r.RequestURI
+		_, _ = w.Write(fixture(t, "scotiabank_detail.html"))
+	}))
+	defer srv.Close()
+
+	p, err := NewProvider(json.RawMessage(`{"base_url":"`+srv.URL+`"}`), providerSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantURL := srv.URL + targetPath
+	item, err := p.ItemFromURL(wantURL)
+	if err != nil {
+		t.Fatalf("ItemFromURL(%q): %v", wantURL, err)
+	}
+	if requests.Load() != 0 {
+		t.Fatalf("ItemFromURL made %d requests, want 0", requests.Load())
+	}
+	if item.ExternalID != "609148417" || item.URL != wantURL {
+		t.Fatalf("item = %+v, want external id 609148417 and exact URL %q", item, wantURL)
+	}
+	if item.ID != "" || item.Title != "" || item.Location != "" || item.PostedAt != "" {
+		t.Fatalf("ItemFromURL derived metadata = %+v, want identity only", item)
+	}
+
+	item.ID = source.PostingID("scotiabank", item.ExternalID)
+	posting, err := p.Enrich(context.Background(), item)
+	if err != nil {
+		t.Fatalf("Enrich: %v", err)
+	}
+	if requests.Load() != 1 || gotRequestURI != targetPath {
+		t.Fatalf("detail request = %q (count %d), want exact escaped path %q", gotRequestURI, requests.Load(), targetPath)
+	}
+	if posting.ID != "scotiabank:609148417" || posting.URL != wantURL ||
+		posting.CanonicalURL == nil || *posting.CanonicalURL != wantURL || !posting.DetailComplete {
+		t.Fatalf("posting = %+v", posting)
+	}
+
+	invalid := []struct {
+		name string
+		url  string
+	}{
+		{"wrong origin", "https://example.com" + targetPath},
+		{"userinfo", strings.Replace(srv.URL, "http://", "http://user@", 1) + targetPath},
+		{"query", wantURL + "?tracking=1"},
+		{"fragment", wantURL + "#apply"},
+		{"relative input", targetPath},
+		{"nonnumeric ID", srv.URL + "/job/Example-Job/not-numeric/"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := p.ItemFromURL(tc.url); err == nil || err.Error() != "scotiabank: invalid detail URL" {
+				t.Fatalf("ItemFromURL(%q) error = %v, want scotiabank: invalid detail URL", tc.url, err)
+			}
+		})
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("invalid URL conversions made requests; total = %d, want 1", requests.Load())
+	}
+}
+
 func TestEnrichSuccess(t *testing.T) {
 	var gotPath, gotAccept, gotUA string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

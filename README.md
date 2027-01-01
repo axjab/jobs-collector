@@ -59,6 +59,7 @@ the daemon binary; state and spool paths always come from the config file.
 | `just run [config]` | Validate visibly, then run the daemon loop; with no args, open the interactive yes/no/help prompt |
 | `just run once <config>` | Validate visibly, then run one cycle and exit (full pass first while backfill is pending) |
 | `just run full <config>` | Validate visibly, then force one full pass and exit (`--once --full`) |
+| `just run [--config <path>] [--source <id>] [--fresh] <posting-url>` | Run one targeted posting URL through the real online pipeline (live delivery/notifications for allowed targets; filtered targets suppress them; `--fresh` uses isolated temporary state/spool and re-emits even if seen) |
 | `just notify-test [config] [--url URL] [--type TYPE]` | Send one realistic notification of the selected type; `--list` shows all types |
 | `just release` | Interactive wizard to publish a GitHub release via `gh` (tag, notes, pre-release, optional binary) |
 | `just clean` | Remove `bin/` |
@@ -73,6 +74,24 @@ resolved `Config` path/source, `Filter` path/mode, and `Status: valid`.
 and runs; use it in scripts. Bare `bin/jobs-collector` on a terminal shows the
 same summary and prompts with the verbatim options `yes`, `no`, `help`
 (default `no`); on non-terminal input it prints usage and exits `2`.
+
+`bin/jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>`
+runs one targeted posting URL through the normal enrichment, filter, dedup,
+event, delivery, and notification pipeline without running source discovery
+(no `Fast`/`Full`, no backfill/last-pass metadata changes, no `/health`
+listener). Allowed targets perform real local-spool (optional hook) or NATS
+delivery and real configured notifications; intentionally filtered targets are
+recorded as `filtered` with no event, hook, or posting notification. Normal
+persistent dedup applies: an already-seen target is not re-evaluated, so use
+fresh `paths.state_dir` and `paths.spool_dir` to test a changed filter, or pass
+`--fresh` to run with isolated temporary state/spool subdirectories under the
+configured paths (removed on exit): it bypasses seen dedup and the state lock,
+re-emits under a new event ID, and leaves configured state, pending deliveries,
+and spool files untouched, so it can run beside a running daemon. Every
+newly processed target logs `filter_evaluation` with per-condition
+index/field/matcher/matched results and reason (`allowed`, `no_include_match`,
+or `excluded`), never description text or filter tokens, plus `targeted_pass`
+with discovery `"targeted"`.
 
 On an interactive terminal, daemon logs render inline as human-readable lines
 with a UTC timestamp, aligned level, message, and sorted context fields;

@@ -1,6 +1,8 @@
 package filter
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"jobscollector/internal/config"
@@ -297,9 +299,13 @@ func TestMatches(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := New(tc.filter).Matches(tc.posting)
+			m := New(tc.filter)
+			got := m.Matches(tc.posting)
 			if got != tc.want {
 				t.Fatalf("Matches() = %v, want %v", got, tc.want)
+			}
+			if exp := m.Explain(tc.posting); exp.Allowed != got {
+				t.Fatalf("Explain().Allowed = %v, want %v (explanation %+v)", exp.Allowed, got, exp)
 			}
 		})
 	}
@@ -310,4 +316,167 @@ func TestMatchesNilReceiver(t *testing.T) {
 	if !m.Matches(event.Posting{}) {
 		t.Fatal("nil matcher must match every posting")
 	}
+	exp := m.Explain(event.Posting{})
+	if !exp.Allowed || exp.Reason != "allowed" ||
+		exp.Include == nil || exp.Exclude == nil ||
+		len(exp.Include) != 0 || len(exp.Exclude) != 0 {
+		t.Fatalf("nil matcher explanation = %+v", exp)
+	}
+}
+
+func checkConditions(t *testing.T, got, want []ConditionResult) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("conditions = nil, want non-nil")
+	}
+	if len(got) != len(want) {
+		t.Fatalf("conditions = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("condition[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestExplainConditions(t *testing.T) {
+	t.Run("match all matcher", func(t *testing.T) {
+		exp := New(config.FilterConfig{}).Explain(event.Posting{})
+		if !exp.Allowed || exp.Reason != "allowed" ||
+			exp.Include == nil || exp.Exclude == nil ||
+			len(exp.Include) != 0 || len(exp.Exclude) != 0 {
+			t.Fatalf("explanation = %+v", exp)
+		}
+	})
+
+	t.Run("allowed evaluates conditions after match", func(t *testing.T) {
+		m := New(config.FilterConfig{
+			Include: []config.FilterCondition{
+				cond(config.FilterFieldTitle, "analyst"),
+				{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}},
+			},
+			Exclude: []config.FilterCondition{cond(config.FilterFieldLocation, "toronto")},
+		})
+		exp := m.Explain(event.Posting{
+			Title:     new("Analyst"),
+			Locations: []event.Location{{City: new("Ottawa")}},
+		})
+		if !exp.Allowed || exp.Reason != "allowed" {
+			t.Fatalf("explanation = %+v", exp)
+		}
+		checkConditions(t, exp.Include, []ConditionResult{
+			{Index: 0, Field: "title", Matcher: "containing", Matched: true},
+			{Index: 1, Field: "work_mode", Matcher: "one_of", Matched: false},
+		})
+		checkConditions(t, exp.Exclude, []ConditionResult{
+			{Index: 0, Field: "location", Matcher: "containing", Matched: false},
+		})
+	})
+
+	t.Run("no include match evaluates all exclusions", func(t *testing.T) {
+		m := New(config.FilterConfig{
+			Include: []config.FilterCondition{
+				cond(config.FilterFieldTitle, "analyst"),
+				cond(config.FilterFieldCompany, "rbc"),
+			},
+			Exclude: []config.FilterCondition{
+				cond(config.FilterFieldTitle, "engineer"),
+				{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}},
+			},
+		})
+		exp := m.Explain(event.Posting{
+			Title:   new("Senior Engineer"),
+			Company: new("ACME"),
+		})
+		if exp.Allowed || exp.Reason != "no_include_match" {
+			t.Fatalf("explanation = %+v", exp)
+		}
+		checkConditions(t, exp.Include, []ConditionResult{
+			{Index: 0, Field: "title", Matcher: "containing", Matched: false},
+			{Index: 1, Field: "company", Matcher: "containing", Matched: false},
+		})
+		checkConditions(t, exp.Exclude, []ConditionResult{
+			{Index: 0, Field: "title", Matcher: "containing", Matched: true},
+			{Index: 1, Field: "work_mode", Matcher: "one_of", Matched: false},
+		})
+	})
+
+	t.Run("excluded evaluates all conditions", func(t *testing.T) {
+		m := New(config.FilterConfig{
+			Include: []config.FilterCondition{
+				cond(config.FilterFieldTitle, "analyst"),
+				cond(config.FilterFieldLocation, "ottawa"),
+			},
+			Exclude: []config.FilterCondition{
+				cond(config.FilterFieldTitle, "manager"),
+				{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}},
+			},
+		})
+		exp := m.Explain(event.Posting{
+			Title:     new("Manager Analyst"),
+			Locations: []event.Location{{City: new("Toronto")}},
+		})
+		if exp.Allowed || exp.Reason != "excluded" {
+			t.Fatalf("explanation = %+v", exp)
+		}
+		checkConditions(t, exp.Include, []ConditionResult{
+			{Index: 0, Field: "title", Matcher: "containing", Matched: true},
+			{Index: 1, Field: "location", Matcher: "containing", Matched: false},
+		})
+		checkConditions(t, exp.Exclude, []ConditionResult{
+			{Index: 0, Field: "title", Matcher: "containing", Matched: true},
+			{Index: 1, Field: "work_mode", Matcher: "one_of", Matched: false},
+		})
+	})
+
+	t.Run("exclusion only has non-nil empty include", func(t *testing.T) {
+		m := New(config.FilterConfig{
+			Exclude: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
+		})
+		exp := m.Explain(title("Analyst"))
+		if !exp.Allowed || exp.Reason != "allowed" {
+			t.Fatalf("explanation = %+v", exp)
+		}
+		checkConditions(t, exp.Include, []ConditionResult{})
+		checkConditions(t, exp.Exclude, []ConditionResult{
+			{Index: 0, Field: "title", Matcher: "containing", Matched: false},
+		})
+	})
+
+	t.Run("description token and body are not marshaled", func(t *testing.T) {
+		const (
+			token = "secret-filter-token-9f3a"
+			body  = "HIDDEN-DESCRIPTION-BODY-7c2e"
+		)
+		m := New(config.FilterConfig{
+			Include: []config.FilterCondition{
+				{Field: config.FilterFieldDescription, Containing: []string{token}},
+				cond(config.FilterFieldTitle, "analyst"),
+			},
+		})
+		exp := m.Explain(event.Posting{
+			Title:           new("Analyst"),
+			DescriptionText: new(body + " " + token),
+		})
+		if !exp.Allowed || exp.Reason != "allowed" {
+			t.Fatalf("explanation = %+v", exp)
+		}
+		checkConditions(t, exp.Include, []ConditionResult{
+			{Index: 0, Field: "description_text", Matcher: "containing", Matched: true},
+			{Index: 1, Field: "title", Matcher: "containing", Matched: true},
+		})
+		raw, err := json.Marshal(exp)
+		if err != nil {
+			t.Fatalf("marshal explanation: %v", err)
+		}
+		text := string(raw)
+		for _, want := range []string{`"allowed":true`, `"reason":"allowed"`, `"field":"description_text"`, `"matcher":"containing"`, `"index":0`, `"matched":true`} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("explanation JSON missing %s: %s", want, text)
+			}
+		}
+		if strings.Contains(text, token) || strings.Contains(text, body) {
+			t.Fatalf("explanation JSON leaked description token or body: %s", text)
+		}
+	})
 }

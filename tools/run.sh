@@ -7,10 +7,51 @@ readonly ROOT_DIR
 readonly BIN="$ROOT_DIR/bin/jobs-collector"
 
 main() {
-    local mode config
-    parse_args "$@"
     require_binary
     cd "$ROOT_DIR"
+    if uses_targeted_run_args "$@"; then
+        run_targeted_args "$@"
+    else
+        run_daemon_args "$@"
+    fi
+}
+
+uses_targeted_run_args() {
+    (( $# > 0 )) || return 1
+    [[ $1 == -* || $1 == http://* || $1 == https://* ]]
+}
+
+run_targeted_args() {
+    local config
+    config=$(flag_config_path "$@")
+    if [[ -n $config ]]; then
+        "$BIN" validate --config "$config"
+    fi
+    exec "$BIN" run "$@"
+}
+
+flag_config_path() {
+    while (( $# > 0 )); do
+        case $1 in
+            --config)
+                if (( $# < 2 )); then
+                    return 0
+                fi
+                printf '%s' "$2"
+                return 0
+                ;;
+            --config=*)
+                printf '%s' "${1#--config=}"
+                return 0
+                ;;
+        esac
+        shift
+    done
+}
+
+run_daemon_args() {
+    local mode config
+    parse_args "$@"
     if [[ -z $config ]]; then
         exec "$BIN"
     fi
@@ -50,7 +91,7 @@ parse_args() {
 }
 
 usage() {
-    echo "usage: just run [loop|once|full] [config]" >&2
+    echo "usage: just run [loop|once|full] [config] | [--config <path>] [--source <id>] [--fresh] <posting-url>" >&2
     exit 2
 }
 

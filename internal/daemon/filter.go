@@ -67,6 +67,17 @@ func (f *filterReloader) Matches(posting event.Posting) bool {
 	return m.Matches(posting)
 }
 
+func (f *filterReloader) Explain(posting event.Posting) filter.Explanation {
+	var m *filter.Matcher
+	if f != nil {
+		m = f.current.Load()
+	}
+	if m == nil {
+		return (*filter.Matcher)(nil).Explain(posting)
+	}
+	return m.Explain(posting)
+}
+
 // reloadIfChanged checks the filter file at a pass boundary. It only replaces
 // the compiled matcher after the file parses and validates successfully; any
 // failure keeps the previous matcher. Repeated identical failures log once.

@@ -19,9 +19,29 @@ const (
 )
 
 type compiledCondition struct {
-	kind   fieldKind
-	tokens []string
-	modes  []string
+	kind    fieldKind
+	field   string
+	matcher string
+	tokens  []string
+	modes   []string
+}
+
+// ConditionResult is one evaluated filter condition. It carries only the
+// configured index, field, matcher name, and boolean outcome, never tokens.
+type ConditionResult struct {
+	Index   int    `json:"index"`
+	Field   string `json:"field"`
+	Matcher string `json:"matcher"`
+	Matched bool   `json:"matched"`
+}
+
+// Explanation is the wire-safe result of evaluating every configured include
+// and exclude condition against a posting.
+type Explanation struct {
+	Allowed bool              `json:"allowed"`
+	Reason  string            `json:"reason"`
+	Include []ConditionResult `json:"include"`
+	Exclude []ConditionResult `json:"exclude"`
 }
 
 // Matcher evaluates the configured include list and optional exclude list
@@ -49,7 +69,7 @@ func New(cfg config.FilterConfig) *Matcher {
 func compileConditions(conds []config.FilterCondition) []compiledCondition {
 	out := make([]compiledCondition, 0, len(conds))
 	for _, c := range conds {
-		cc := compiledCondition{}
+		cc := compiledCondition{field: c.Field}
 		switch c.Field {
 		case config.FilterFieldTitle:
 			cc.kind = fieldTitle
@@ -64,11 +84,13 @@ func compileConditions(conds []config.FilterCondition) []compiledCondition {
 		}
 		switch cc.kind {
 		case fieldTitle, fieldCompany, fieldDescription, fieldLocation:
+			cc.matcher = "containing"
 			cc.tokens = make([]string, len(c.Containing))
 			for i, tok := range c.Containing {
 				cc.tokens[i] = strings.ToLower(tok)
 			}
 		case fieldWorkMode:
+			cc.matcher = "one_of"
 			cc.modes = append([]string(nil), c.OneOf...)
 		}
 		out = append(out, cc)
@@ -101,6 +123,55 @@ func (m *Matcher) Matches(posting event.Posting) bool {
 		}
 	}
 	return true
+}
+
+// Explain evaluates every configured include and exclude condition without
+// short-circuiting and returns a token-free explanation of the decision.
+func (m *Matcher) Explain(posting event.Posting) Explanation {
+	exp := Explanation{
+		Include: make([]ConditionResult, 0),
+		Exclude: make([]ConditionResult, 0),
+	}
+	if m == nil || m.matchAll {
+		exp.Allowed = true
+		exp.Reason = "allowed"
+		return exp
+	}
+	includeOK := len(m.include) == 0
+	for i := range m.include {
+		res := m.include[i].result(i, posting)
+		exp.Include = append(exp.Include, res)
+		if res.Matched {
+			includeOK = true
+		}
+	}
+	excluded := false
+	for i := range m.exclude {
+		res := m.exclude[i].result(i, posting)
+		exp.Exclude = append(exp.Exclude, res)
+		if res.Matched {
+			excluded = true
+		}
+	}
+	switch {
+	case !includeOK:
+		exp.Reason = "no_include_match"
+	case excluded:
+		exp.Reason = "excluded"
+	default:
+		exp.Allowed = true
+		exp.Reason = "allowed"
+	}
+	return exp
+}
+
+func (c compiledCondition) result(index int, posting event.Posting) ConditionResult {
+	return ConditionResult{
+		Index:   index,
+		Field:   c.field,
+		Matcher: c.matcher,
+		Matched: c.matches(posting),
+	}
 }
 
 func (c compiledCondition) matches(posting event.Posting) bool {

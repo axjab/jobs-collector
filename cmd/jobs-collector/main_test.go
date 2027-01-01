@@ -65,6 +65,23 @@ func TestRunLongHelpPrintsEmbeddedManual(t *testing.T) {
 		"/etc/jobs-collector/config.yaml|yml|json",
 		"VALUE PRIORITY (highest first)",
 		"FILTER PRIORITY (highest first)",
+		"jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>",
+		"jobs-collector run with a posting URL requires exactly one full posting",
+		"TARGETED URL RUN",
+		"--source <id>",
+		"--fresh",
+		"Targeted run only: use isolated temporary state and",
+		"re-emits with a new event ID",
+		"so it can run while the daemon holds",
+		"discovery \"targeted\"",
+		"no /health listener is started",
+		"filter_evaluation",
+		"no_include_match",
+		"already_seen",
+		"Description text, extra fields, and filter token values are",
+		"allowed targeted run performs live side effects",
+		"filtered targeted run creates no event file",
+		"exit 2 before config loading",
 		"JOBS_COLLECTOR_FILTER_FILE",
 		"LOAD SEQUENCE",
 		"FILTER FILE",
@@ -92,14 +109,21 @@ func TestRunShortHelpPrintsUsage(t *testing.T) {
 		"jobs-collector validate [--config <path>]",
 		"Validate silently, then run the daemon",
 		"Validate config and filter, print the summary, exit 0/1/2",
+		"Targeted: jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>",
+		"Process one posting URL through the real pipeline; infer the source when unambiguous",
+		"Filtered targets record the decision and suppress event, hook, and notification",
 		"On a terminal, show config and prompt yes/no/help",
 		"  --config <path>  YAML or JSON config file",
+		"  --source <id>    Configured source ID for a targeted posting URL; inferred when unambiguous if omitted",
+		"  --fresh          Targeted run: isolated temporary state/spool; re-emits even if already seen",
 		"  --once           Run one cycle and exit",
 		"  --full           Force the full pass first (requires --once)",
 		"  -h               Print this short help and exit",
 		"  --help           Print the full manual and exit",
 		"EXAMPLES",
 		"jobs-collector run --once --full --config config.yaml",
+		"jobs-collector run 'https://jobs.scotiabank.com/job/Example/609148417/'",
+		"jobs-collector run --fresh 'https://jobs.scotiabank.com/job/Example/609148417/'",
 		"Run 'jobs-collector --help' for",
 	} {
 		if !strings.Contains(out, want) {
@@ -122,6 +146,203 @@ func TestRunShortHelpPrintsUsage(t *testing.T) {
 	}
 	if strings.Contains(out, "CONFIG LOAD ORDER") {
 		t.Fatalf("short help unexpectedly contains long manual: %s", out)
+	}
+}
+
+func TestRunTargetedUsageErrors(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeCLIConfig(t, dir)
+	stateDir := filepath.Join(dir, "state")
+	spoolDir := filepath.Join(dir, "spool")
+	const targetedGuidance = "jobs-collector: usage: jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>\n" +
+		"jobs-collector: example: jobs-collector run 'https://jobs.scotiabank.com/job/Example/609148417/'\n" +
+		"jobs-collector: note: --source optionally selects a configured source ID; --fresh uses isolated temporary state/spool; the final argument must be a full posting URL, not a native ID. See 'jobs-collector --help'.\n"
+	cases := []struct {
+		name         string
+		args         []string
+		wantLine     string
+		wantGuidance bool
+	}{
+		{
+			name:         "source requires posting URL",
+			args:         []string{"run", "--config", configPath, "--source", "scotiabank"},
+			wantLine:     "--source requires a posting URL",
+			wantGuidance: true,
+		},
+		{
+			name:         "source consumes URL",
+			args:         []string{"run", "--config", configPath, "--source", "https://jobs.scotiabank.com/job/Example/609148417/"},
+			wantLine:     "--source requires a posting URL",
+			wantGuidance: true,
+		},
+		{
+			name:         "source consumes native ID",
+			args:         []string{"run", "--config", configPath, "--source", "609148417"},
+			wantLine:     "--source requires a posting URL",
+			wantGuidance: true,
+		},
+		{
+			name:         "fresh requires posting URL",
+			args:         []string{"run", "--config", configPath, "--fresh"},
+			wantLine:     "--fresh requires a posting URL",
+			wantGuidance: true,
+		},
+		{
+			name:         "extra URL",
+			args:         []string{"run", "--config", configPath, "--source", "scotiabank", "https://example.test/job/1", "https://example.test/job/2"},
+			wantLine:     `unexpected argument "https://example.test/job/2"`,
+			wantGuidance: true,
+		},
+		{
+			name:     "source with validate",
+			args:     []string{"validate", "--config", configPath, "--source", "scotiabank"},
+			wantLine: "--source is only valid with run <posting-url>",
+		},
+		{
+			name:     "source with legacy invocation",
+			args:     []string{"--config", configPath, "--source", "scotiabank"},
+			wantLine: "--source is only valid with run <posting-url>",
+		},
+		{
+			name:     "fresh with validate",
+			args:     []string{"validate", "--config", configPath, "--fresh"},
+			wantLine: "--fresh is only valid with run <posting-url>",
+		},
+		{
+			name:     "fresh with legacy invocation",
+			args:     []string{"--config", configPath, "--fresh"},
+			wantLine: "--fresh is only valid with run <posting-url>",
+		},
+		{
+			name:     "full without once",
+			args:     []string{"run", "--config", configPath, "--full"},
+			wantLine: "--full requires --once",
+		},
+		{
+			name:     "retired simulate subcommand",
+			args:     []string{"simulate", "--config", configPath, "https://example.test/job/1"},
+			wantLine: `unexpected argument "simulate"`,
+		},
+		{
+			name:         "once with posting URL",
+			args:         []string{"run", "--config", configPath, "--once", "https://example.test/job/1"},
+			wantLine:     "--once and --full cannot be used with a posting URL",
+			wantGuidance: true,
+		},
+		{
+			name:         "full with posting URL",
+			args:         []string{"run", "--config", configPath, "--full", "https://example.test/job/1"},
+			wantLine:     "--once and --full cannot be used with a posting URL",
+			wantGuidance: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, &stdout, &stderr)
+			if code != 2 {
+				t.Fatalf("exit code = %d, want 2; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("stdout = %q, want empty", stdout.String())
+			}
+			if tc.wantGuidance {
+				want := "jobs-collector: " + tc.wantLine + "\n" + targetedGuidance
+				if stderr.String() != want {
+					t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+				}
+			} else if !strings.Contains(stderr.String(), tc.wantLine) {
+				t.Fatalf("stderr = %q, want substring %q", stderr.String(), tc.wantLine)
+			}
+			for _, p := range []string{stateDir, spoolDir} {
+				if _, err := os.Stat(p); !os.IsNotExist(err) {
+					t.Fatalf("usage error touched path %q (stat err = %v)", p, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRunTargetedHelpWithoutOperands(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "short help",
+			args: []string{"run", "-h"},
+			want: "jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>",
+		},
+		{
+			name: "long help",
+			args: []string{"run", "--help"},
+			want: "TARGETED URL RUN",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, &stdout, &stderr)
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr.String())
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("stderr = %q, want empty", stderr.String())
+			}
+			if !strings.Contains(stdout.String(), tc.want) {
+				t.Fatalf("stdout missing %q: %s", tc.want, stdout.String())
+			}
+			if strings.Contains(stdout.String(), "jobs-collector: usage:") {
+				t.Fatalf("help output contains usage guidance: %s", stdout.String())
+			}
+		})
+	}
+}
+
+func TestRunTargetedWithoutSourceReportsInferenceFailures(t *testing.T) {
+	const wantMessage = "daemon: no configured source accepts the posting URL; provide a full posting URL or specify --source"
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "full URL", args: []string{"https://example.test/job/1"}},
+		{name: "native ID", args: []string{"609148417"}},
+		{name: "fresh full URL", args: []string{"--fresh", "https://example.test/job/1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			configPath := writeCLIConfig(t, dir)
+			var stdout, stderr bytes.Buffer
+			args := append([]string{"run", "--config", configPath}, tc.args...)
+			code := run(args, &stdout, &stderr)
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1; stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("stdout = %q, want empty", stdout.String())
+			}
+			out := stderr.String()
+			if strings.Count(out, "\n") != 1 || !strings.HasSuffix(out, "\n") {
+				t.Fatalf("stderr must be exactly one newline-terminated record: %q", out)
+			}
+			var rec struct {
+				TS      string `json:"ts"`
+				Level   string `json:"level"`
+				Event   string `json:"event"`
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSuffix(out, "\n")), &rec); err != nil {
+				t.Fatalf("stderr is not valid JSON: %v; raw=%q", err, out)
+			}
+			if rec.Level != "error" || rec.Event != "fatal" || rec.Message != wantMessage {
+				t.Fatalf("record = %+v, want fatal with message %q", rec, wantMessage)
+			}
+			for _, p := range []string{filepath.Join(dir, "state"), filepath.Join(dir, "spool")} {
+				if _, err := os.Stat(p); !os.IsNotExist(err) {
+					t.Fatalf("inference failure touched path %q (stat err = %v)", p, err)
+				}
+			}
+		})
 	}
 }
 

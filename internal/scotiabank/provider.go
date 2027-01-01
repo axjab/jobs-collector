@@ -174,6 +174,18 @@ func (p *Provider) Posting(item source.Item) event.Posting {
 	}
 }
 
+// ItemFromURL converts a direct Scotiabank posting URL into an Item without
+// fetching the detail page or deriving listing metadata from the slug. The
+// URL must be same-origin, query/fragment-free, end in a numeric posting ID,
+// and be preserved byte-for-byte as supplied.
+func (p *Provider) ItemFromURL(rawURL string) (source.Item, error) {
+	externalID, absoluteURL, ok := canonicalJobURL(p.base, rawURL)
+	if !ok || rawURL != absoluteURL {
+		return source.Item{}, errors.New("scotiabank: invalid detail URL")
+	}
+	return source.Item{ExternalID: externalID, URL: absoluteURL}, nil
+}
+
 // Enrich fetches and parses the detail page for an item.
 func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Posting, error) {
 	externalID, absURL, ok := canonicalJobURL(p.base, item.URL)

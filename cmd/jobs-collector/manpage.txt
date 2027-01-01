@@ -6,6 +6,7 @@ NAME
 SYNOPSIS
        jobs-collector [--config <path>] [--once] [--full]
        jobs-collector run [--config <path>] [--once] [--full]
+       jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>
        jobs-collector validate [--config <path>]
        jobs-collector -h | --help
 
@@ -16,9 +17,16 @@ COMMANDS
               and Status: valid. Exit 0 valid, 1 invalid, 2 no config.
 
        jobs-collector run [--config <path>] [--once] [--full]
+       jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>
               Validate silently, then run the daemon. Success prints no
               validation summary; use validate or just run for visible
-              validation. Errors still print.
+              validation. Errors still print. With a full posting URL, process
+              exactly that URL once through the real online pipeline without
+              running source search/feed discovery (Fast or Full). Detail
+              enrichment, filter evaluation, persistent v4 dedup, immutable
+              event creation, local-spool (optional hook) or NATS delivery,
+              notifications, and canonical logs follow ordinary daemon
+              semantics with discovery "targeted". See TARGETED URL RUN below.
 
        jobs-collector
               With a terminal: show detected config and filter paths and
@@ -56,10 +64,78 @@ FILTER PRIORITY (highest first)
 OPTIONS
        --config <path>  Main strict YAML/JSON config file; optional if a default
                         config file exists.
-       --once           Run one cycle and exit (run or legacy invocation).
-       --full           Force the full pass first; requires --once.
+       --source <id>    Configured source ID for a targeted posting URL;
+                        inferred when unambiguous if omitted; requires a
+                        posting URL; rejected by validate and legacy
+                        invocation.
+       --fresh          Targeted run only: use isolated temporary state and
+                        spool directories under paths.state_dir and
+                        paths.spool_dir; re-emits with a new event ID and
+                        leaves configured state, pending deliveries, and spool
+                        files untouched, so it can run while the daemon holds
+                        the state lock; rejected without a posting URL and by
+                        validate and legacy invocation.
+       --once           Run one cycle and exit (run or legacy invocation);
+                        invalid with validate and with a targeted posting URL.
+       --full           Force the full pass first; requires --once; invalid
+                        with validate and with a targeted posting URL.
        -h               Print this short help and exit.
        --help           Print this long help and exit.
+
+TARGETED URL RUN
+       jobs-collector run with a posting URL requires exactly one full posting
+       URL. --source <id> is optional and overrides source inference. Without
+       it, conversion tries every configured URL-capable provider without
+       fetching; exactly one match is required, while zero matches, ambiguity,
+       and bare native IDs fail. --once and --full cannot be used with a
+       posting URL; extra operands, --source/--fresh without a posting URL,
+       and --source/--fresh outside run exit 2 before config loading. Config
+       and filter resolution match ordinary run, including environment
+       overrides and startup default filter discovery.
+
+       The selected provider must be configured and implement direct URL
+       conversion; the URL is converted to its source-qualified posting ID
+       (<source>:<external-id>) before state or spool paths are opened.
+       Missing source, unsupported provider capability, and invalid URL errors
+       exit 1 and leave runtime paths untouched. Only the target posting is
+       added as a new discovery candidate: provider Fast/Full are never called,
+       provider backfill_done, last_fast_at, and last_full_at are not modified,
+       and no /health listener is started. Due pending deliveries are still
+       processed before exit.
+
+       Dedup is the normal persistent v4 ledger. An already-seen target is not
+       enriched, re-evaluated, or re-emitted; it logs targeted_pass with
+       already_seen true. A filtered target is recorded with delivery_status
+       "filtered" and keeps that identity seen, so testing a changed filter
+       requires fresh paths.state_dir and paths.spool_dir. With --fresh, the
+       run uses fresh temporary subdirectories under paths.state_dir and
+       paths.spool_dir that are removed on exit: the target is always
+       processed with a new event ID, configured seen state, pending
+       deliveries, and spool files are untouched, and the configured state
+       lock is not taken, so --fresh can run beside a running daemon. Delivery
+       and notifications still use the configured sinks, and a filtered
+       result is still suppressed.
+
+       An allowed targeted run performs live side effects: it creates one
+       immutable event and performs configured local-spool (optional hook) or
+       NATS delivery and configured notifications for real. An intentionally
+       filtered targeted run creates no event file, no hook call, and no
+       posting notification.
+
+       Every newly processed target logs one info event filter_evaluation with
+       message "targeted posting filter evaluated" and fields source,
+       posting_id, url, title, company, locations, work_mode, detail_complete,
+       and filter. filter contains allowed, reason (allowed, no_include_match,
+       or excluded), and non-nil include/exclude arrays of condition results
+       with zero-based index, field, matcher (containing or one_of), and
+       matched. Description text, extra fields, and filter token values are
+       never logged. targeted_pass logs source, posting_id, discovery
+       "targeted", new (0 or 1), and conditionally already_seen, fresh,
+       filtered, or outbox_full.
+
+       Exit 0 for filtered, already-seen, outbox-blocked, and per-item or
+       delivery failures; exit 1 for invalid config, target selection or URL
+       conversion, state, or lock errors; exit 2 for usage errors.
 
 LOAD SEQUENCE
        Resolve config path -> decode main config -> apply environment

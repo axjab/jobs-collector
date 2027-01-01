@@ -28,10 +28,22 @@ func main() {
 type cliOptions struct {
 	configPath     string
 	configExplicit bool
+	sourceID       string
+	fresh          bool
 	once           bool
 	full           bool
 	shortHelp      bool
 	longHelp       bool
+}
+
+const targetedRunUsageGuidance = "jobs-collector: usage: jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>\n" +
+	"jobs-collector: example: jobs-collector run 'https://jobs.scotiabank.com/job/Example/609148417/'\n" +
+	"jobs-collector: note: --source optionally selects a configured source ID; --fresh uses isolated temporary state/spool; the final argument must be a full posting URL, not a native ID. See 'jobs-collector --help'.\n"
+
+func targetedRunUsageError(stderr io.Writer, message string) int {
+	fmt.Fprintf(stderr, "jobs-collector: %s\n", message)
+	fmt.Fprint(stderr, targetedRunUsageGuidance)
+	return 2
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -59,17 +71,48 @@ func run(args []string, stdout, stderr io.Writer) int {
 		printShortUsage(stdout)
 		return 0
 	}
-	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "jobs-collector: unexpected argument %q\n", fs.Arg(0))
-		return 2
-	}
-	if command == "validate" && (opts.once || opts.full) {
-		fmt.Fprintln(stderr, "jobs-collector: --once and --full are only valid with run")
-		return 2
-	}
-	if opts.full && !opts.once {
-		fmt.Fprintln(stderr, "jobs-collector: --full requires --once")
-		return 2
+	switch command {
+	case "run":
+		if fs.NArg() > 1 {
+			return targetedRunUsageError(stderr, fmt.Sprintf("unexpected argument %q", fs.Arg(1)))
+		}
+		if fs.NArg() == 1 {
+			if opts.once || opts.full {
+				return targetedRunUsageError(stderr, "--once and --full cannot be used with a posting URL")
+			}
+		} else {
+			if opts.sourceID != "" {
+				return targetedRunUsageError(stderr, "--source requires a posting URL")
+			}
+			if opts.fresh {
+				return targetedRunUsageError(stderr, "--fresh requires a posting URL")
+			}
+			if opts.full && !opts.once {
+				fmt.Fprintln(stderr, "jobs-collector: --full requires --once")
+				return 2
+			}
+		}
+	default:
+		if opts.sourceID != "" {
+			fmt.Fprintln(stderr, "jobs-collector: --source is only valid with run <posting-url>")
+			return 2
+		}
+		if opts.fresh {
+			fmt.Fprintln(stderr, "jobs-collector: --fresh is only valid with run <posting-url>")
+			return 2
+		}
+		if fs.NArg() > 0 {
+			fmt.Fprintf(stderr, "jobs-collector: unexpected argument %q\n", fs.Arg(0))
+			return 2
+		}
+		if command == "validate" && (opts.once || opts.full) {
+			fmt.Fprintln(stderr, "jobs-collector: --once and --full are only valid with run")
+			return 2
+		}
+		if opts.full && !opts.once {
+			fmt.Fprintln(stderr, "jobs-collector: --full requires --once")
+			return 2
+		}
 	}
 
 	resolved, err := resolveConfigPathDetails(opts.configPath, opts.configExplicit, systemConfigPathEnv())
@@ -78,8 +121,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	if command == "validate" {
+	switch command {
+	case "validate":
 		return validateConfig(resolved, stdout, stderr)
+	case "run":
+		if fs.NArg() == 1 {
+			return runTargetResolvedConfig(resolved, opts.sourceID, fs.Arg(0), opts.fresh, stderr)
+		}
 	}
 	return runResolvedConfig(resolved, opts.once, opts.full, stderr)
 }
@@ -89,6 +137,8 @@ func parseCLIFlags(args []string, stderr io.Writer) (*flag.FlagSet, cliOptions, 
 	fs.SetOutput(stderr)
 	var opts cliOptions
 	fs.StringVar(&opts.configPath, "config", "", "path to YAML or JSON config file (optional if a default exists)")
+	fs.StringVar(&opts.sourceID, "source", "", "source ID for a targeted posting URL")
+	fs.BoolVar(&opts.fresh, "fresh", false, "isolated temporary state/spool for a targeted posting URL")
 	fs.BoolVar(&opts.once, "once", false, "run a single cycle and exit")
 	fs.BoolVar(&opts.full, "full", false, "force the full pass first (only with --once)")
 	fs.BoolVar(&opts.shortHelp, "h", false, "print short usage and exit")
@@ -128,16 +178,39 @@ func runResolvedConfig(resolved configPathResolution, once, full bool, stderr io
 	return runDaemon(cfg, once, full, stderr)
 }
 
-func runDaemon(cfg config.Config, once, full bool, stderr io.Writer) int {
+func runTargetResolvedConfig(resolved configPathResolution, sourceID, rawURL string, fresh bool, stderr io.Writer) int {
+	cfg, err := config.Load(resolved.Path)
+	if err != nil {
+		output := termui.NewOutput(stderr)
+		defer output.Close()
+		writeError(output, err)
+		return 1
+	}
+	return runTarget(cfg, sourceID, rawURL, fresh, stderr)
+}
+
+func runDaemonFunc(cfg config.Config, stderr io.Writer, invoke func(context.Context, io.Writer) error) int {
 	output := termui.NewOutput(stderr)
 	defer output.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := daemon.Run(ctx, cfg, once, full, output); err != nil {
+	if err := invoke(ctx, output); err != nil {
 		writeError(output, err)
 		return 1
 	}
 	return 0
+}
+
+func runDaemon(cfg config.Config, once, full bool, stderr io.Writer) int {
+	return runDaemonFunc(cfg, stderr, func(ctx context.Context, out io.Writer) error {
+		return daemon.Run(ctx, cfg, once, full, out)
+	})
+}
+
+func runTarget(cfg config.Config, sourceID, rawURL string, fresh bool, stderr io.Writer) int {
+	return runDaemonFunc(cfg, stderr, func(ctx context.Context, out io.Writer) error {
+		return daemon.RunTarget(ctx, cfg, sourceID, rawURL, fresh, out)
+	})
 }
 
 func runInteractive(stdout, stderr io.Writer) int {

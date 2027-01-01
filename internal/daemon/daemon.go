@@ -75,6 +75,10 @@ func runWithProviders(ctx context.Context, cfg config.Config, providers map[stri
 }
 
 func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time, sinkFactory publisherFactory) error {
+	return runWithProvidersSinkTarget(ctx, cfg, providers, once, full, stderr, now, sinkFactory, nil)
+}
+
+func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time, sinkFactory publisherFactory, target *targetedPosting) error {
 	if now == nil {
 		now = time.Now
 	}
@@ -134,6 +138,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 		health:          newHealthTracker(now, 2*time.Duration(cfg.Polling.FastIntervalSeconds)*time.Second),
 		publisher:       pub,
 		anomalyNotified: make(map[string]time.Time),
+		explainFilter:   target != nil,
 	}
 	r.startNotifications()
 	defer r.stopNotifications()
@@ -165,7 +170,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	}
 	r.refreshHealth()
 
-	if cfg.Health.Addr != "" {
+	if target == nil && cfg.Health.Addr != "" {
 		mux := http.NewServeMux()
 		mux.Handle("/health", r.health)
 		mux.HandleFunc("/{$}", serveHealthIndex)
@@ -184,9 +189,12 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	}
 
 	var runErr error
-	if once {
+	switch {
+	case target != nil:
+		runErr = r.runTargeted(ctx, *target)
+	case once:
 		runErr = r.runOnce(ctx, full)
-	} else {
+	default:
 		runErr = r.runLoop(ctx)
 	}
 	if runErr != nil && ctx.Err() != nil && errors.Is(runErr, context.Canceled) {
@@ -215,6 +223,7 @@ type runner struct {
 	outboxFullSeen  bool
 	natsBroken      bool
 	anomalyNotified map[string]time.Time
+	explainFilter   bool
 }
 
 func formatTime(t time.Time) string {
@@ -434,6 +443,10 @@ func (r *runner) runOnce(ctx context.Context, full bool) error {
 			return nil
 		}
 	}
+	return r.finishOnce(ctx)
+}
+
+func (r *runner) finishOnce(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -780,7 +793,15 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	posting.DetailComplete = detailOK
 
 	nowStr := formatTime(now)
-	if !r.filter.Matches(posting) {
+	allowed := false
+	if r.explainFilter {
+		explanation := r.filter.Explain(posting)
+		allowed = explanation.Allowed
+		r.logFilterEvaluation(sourceID, posting, explanation)
+	} else {
+		allowed = r.filter.Matches(posting)
+	}
+	if !allowed {
 		r.st.State().Seen[item.ID] = state.SeenEntry{
 			FirstSeenAt:    nowStr,
 			DetectedAt:     "",
