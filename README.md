@@ -16,6 +16,8 @@ Contracts are authoritative in `docs/SPEC.md`; installation steps are in
 
 **[View the standalone HTML/SVG diagram](docs/daemon-architecture.html)** — open `docs/daemon-architecture.html` locally in a browser for the original SVG animations and the pause/play control.
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data-flow overview and boundaries.
+
 ## Commands
 
 Run `just` or `just help` for the list. Recipes delegate to the Go toolchain and
