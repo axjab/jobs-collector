@@ -93,8 +93,24 @@ and provider-specific scraping languages.
 
 ```text
 jobs-collector [--config <path>] [--once] [--full]
+jobs-collector run [--config <path>] [--once] [--full]
+jobs-collector validate [--config <path>]
 jobs-collector -h | --help
 ```
+
+- `validate` resolves and validates the config and filter without starting the
+  daemon. On success it prints `Config: <path> (<source>)`,
+  `Filter: <path>|inline|none`, and `Status: valid` to stdout and exits `0`.
+  Invalid config exits `1`; no config found exits `2`.
+- `run` validates silently and starts the daemon; successful startup prints no
+  validation summary. Errors still print. Existing flag-only invocations
+  (`jobs-collector --config <path> [--once] [--full]`) remain supported and
+  behave like `run`.
+- Bare `jobs-collector` with no arguments on a terminal shows the same config
+  and filter summary and prompts with the verbatim options `yes`, `no`, `help`
+  (default `no`). `yes` runs the daemon, `no` exits `0`, and `help` prints the
+  embedded long manual and exits `0`. On non-terminal input it never starts the
+  interactive UI; it prints usage and exits `2`.
 
 - Config path resolution is first existing wins, never merged:
   1. explicit `--config <path>`;
@@ -122,7 +138,7 @@ jobs-collector -h | --help
   change exit code; they are retried/expired per delivery contract); 1 fatal
   (invalid config/state, state/inbox I/O error, lock held, health bind failure,
   NATS stream incompatibility); 2 usage error, including no config file found
-  and no discoverable default.
+  and no discoverable default; 130 interactive prompt aborted (Ctrl-C).
 - Single instance: non-blocking `flock` on `{paths.state_dir}/lock`.
 
 ## Config (YAML with JSON compatibility, `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)

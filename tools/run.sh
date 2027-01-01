@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the built daemon in loop, once, or full mode.
+# Run the built daemon: visible validation then run, or interactive no-arg.
 set -euo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -11,18 +11,27 @@ main() {
     parse_args "$@"
     require_binary
     cd "$ROOT_DIR"
+    if [[ -z $config ]]; then
+        exec "$BIN"
+    fi
+    "$BIN" validate --config "$config"
     case "$mode" in
-        loop) exec "$BIN" --config "$config" ;;
-        once) exec "$BIN" --config "$config" --once ;;
-        full) exec "$BIN" --config "$config" --once --full ;;
+        loop) exec "$BIN" run --config "$config" ;;
+        once) exec "$BIN" run --config "$config" --once ;;
+        full) exec "$BIN" run --config "$config" --once --full ;;
     esac
 }
 
 parse_args() {
     local first=${1:-}
     local second=${2:-}
-    if (( $# > 2 )) || [[ -z $first ]]; then
+    if (( $# > 2 )); then
         usage
+    fi
+    if (( $# == 0 )); then
+        mode=loop
+        config=""
+        return
     fi
     if [[ -z $second ]]; then
         if [[ $first == loop || $first == once || $first == full ]]; then
@@ -41,7 +50,7 @@ parse_args() {
 }
 
 usage() {
-    echo "usage: just run [loop|once|full] <config>" >&2
+    echo "usage: just run [loop|once|full] [config]" >&2
     exit 2
 }
 

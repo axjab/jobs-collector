@@ -52,6 +52,10 @@ func TestRunLongHelpPrintsEmbeddedManual(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"JOBS-COLLECTOR(1)",
+		"COMMANDS",
+		"jobs-collector validate [--config <path>]",
+		"jobs-collector run [--config <path>]",
+		"verbatim options yes, no, help",
 		"CONFIG FILE (first existing wins; never merged)",
 		"1. --config <path>",
 		"2. JOBS_COLLECTOR_CONFIG",
@@ -85,6 +89,8 @@ func TestRunShortHelpPrintsUsage(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"usage: jobs-collector [--config <path>]",
+		"jobs-collector run [--config <path>]",
+		"jobs-collector validate [--config <path>]",
 		"-config",
 		"-h\t",
 		"-help\n",
@@ -96,6 +102,106 @@ func TestRunShortHelpPrintsUsage(t *testing.T) {
 	}
 	if strings.Contains(out, "CONFIG LOAD ORDER") {
 		t.Fatalf("short help unexpectedly contains long manual: %s", out)
+	}
+}
+
+func TestRunNoArgsNonTerminal(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run(nil, &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2; stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "interactive mode requires a terminal") {
+		t.Fatalf("stderr = %q, want terminal guard message", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+}
+
+const validCLIConfig = `{
+  "paths": {"state_dir": "/tmp/jobs-collector-state", "inbox_dir": "/tmp/jobs-collector-inbox"},
+  "polling": {"fast_interval_seconds": 45, "full_interval_seconds": 3600, "backfill_emit": false},
+  "http": {"user_agent": "TestAgent/1.0", "request_timeout_seconds": 20, "max_retries": 3, "detail_min_interval_ms": 1000},
+  "delivery": {
+    "mode": "spool", "max_age_seconds": 86400, "event_retention_seconds": 604800,
+    "outbox": {"max_events": 1000, "max_bytes": 67108864},
+    "hook": {"timeout_seconds": 60, "cmd": []},
+    "nats": {"url": "", "stream": "JOBS", "subject_prefix": "jobs.posting", "creds_file": "", "publish_timeout_seconds": 5}
+  },
+  "notifications": {"alert_cmd": [], "anomaly_cooldown_seconds": 120, "count_mismatch": true},
+  "sources": [{"id": "rbc", "type": "rbc", "options": {"base_url": "https://jobs.rbc.com", "slices": [{"name": "ottawa-gatineau", "selected_fields": {"city": ["OTTAWA", "GATINEAU"]}}]}}]
+}`
+
+func writeCLIConfig(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "config.json")
+	content := strings.ReplaceAll(validCLIConfig, "/tmp/jobs-collector-state", filepath.Join(dir, "state"))
+	content = strings.ReplaceAll(content, "/tmp/jobs-collector-inbox", filepath.Join(dir, "inbox"))
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRunValidatePrintsPathsAndFilter(t *testing.T) {
+	dir := t.TempDir()
+	configPath := writeCLIConfig(t, dir)
+	filterPath := filepath.Join(dir, "filter.yml")
+	if err := os.WriteFile(filterPath, []byte("exclude:\n  - { field: title, containing: [manager] }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"validate", "--config", configPath}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"Config: " + configPath + " (--config)",
+		"Filter: " + filterPath + " (discovered, hot-reloaded)",
+		"Status: valid",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("validate output missing %q: %s", want, out)
+		}
+	}
+}
+
+func TestRunValidateInvalidConfig(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"paths":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"validate", "--config", bad}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1; stderr=%q", code, stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "jobs-collector:") {
+		t.Fatalf("stderr = %q, want validation error", stderr.String())
+	}
+}
+
+func TestRunChoiceOptionsVerbatim(t *testing.T) {
+	opts := runChoiceOptions()
+	want := []string{"yes", "no", "help"}
+	if len(opts) != len(want) {
+		t.Fatalf("choice options = %v, want %v", opts, want)
+	}
+	for i, key := range want {
+		if opts[i].Key != key || opts[i].Value != key {
+			t.Fatalf("choice option[%d] = %+v, want key/value %q", i, opts[i], key)
+		}
+	}
+	if defaultRunChoice != "no" {
+		t.Fatalf("default choice = %q, want no", defaultRunChoice)
 	}
 }
 

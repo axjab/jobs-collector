@@ -20,9 +20,10 @@ toolchain and daemon binary; use it as the entrypoint.
 just check                  # interface/docs checks, gofmt, go build, go vet, go test
 just build                  # bin/jobs-collector
 just test                   # go test ./... (or: just test ./internal/scotiabank -v)
-just run <config>           # foreground loop
-just run once <config>      # one cycle
-just run full <config>      # forced full cycle
+just run <config>           # visible validation then foreground loop
+just run once <config>      # visible validation then one cycle
+just run full <config>      # visible validation then forced full cycle
+just run                    # interactive configuration yes/no/help prompt
 just notify-test [config]   # send a real test notification (default ntfy topic)
 just release                # interactive wizard for publishing a GitHub release
 node tools/capture-diagram-gif.mjs --fps 50 --duration 4.8 --out docs/architecture.gif  # regenerate diagram GIF

@@ -27,9 +27,9 @@ the daemon binary; state and inbox paths always come from the config file.
 | `just build` | Build `bin/jobs-collector` |
 | `just test [pkgs...]` | Run Go tests (default all packages, offline) |
 | `just check` | Verify justfile/docs interface, shell scripts, gofmt, build, vet and tests |
-| `just run <config>` | Run the daemon loop in the foreground |
-| `just run once <config>` | Run one cycle and exit (full pass first while backfill is pending) |
-| `just run full <config>` | Force one full pass and exit (`--once --full`) |
+| `just run [config]` | Validate visibly, then run the daemon loop; with no args, open the interactive yes/no/help prompt |
+| `just run once <config>` | Validate visibly, then run one cycle and exit (full pass first while backfill is pending) |
+| `just run full <config>` | Validate visibly, then force one full pass and exit (`--once --full`) |
 | `just notify-test [config] [--url URL] [--type TYPE]` | Send one realistic notification of the selected type; `--list` shows all types |
 | `just release` | Interactive wizard to publish a GitHub release via `gh` (tag, notes, pre-release, optional binary) |
 | `just clean` | Remove `bin/` |
@@ -37,6 +37,13 @@ the daemon binary; state and inbox paths always come from the config file.
 Run `bin/jobs-collector -h` for short usage or `bin/jobs-collector --help` for
 the embedded man-style long help covering options, config load order,
 environment overrides, and standalone filter-file syntax.
+
+`bin/jobs-collector validate [--config <path>]` validates and prints the
+resolved `Config` path/source, `Filter` path/mode, and `Status: valid`.
+`bin/jobs-collector run [--config <path>] [--once] [--full]` validates silently
+and runs; use it in scripts. Bare `bin/jobs-collector` on a terminal shows the
+same summary and prompts with the verbatim options `yes`, `no`, `help`
+(default `no`); on non-terminal input it prints usage and exits `2`.
 
 On an interactive terminal, daemon logs render inline as human-readable lines
 with a UTC timestamp, aligned level, message, and sorted context fields;
@@ -55,6 +62,10 @@ just build
 cp config.example.yaml config.yaml   # edit paths.state_dir/paths.inbox_dir to writable paths
 just run once config.yaml
 ```
+
+On a terminal, plain `just run` opens the interactive configuration
+confirmation; `just run <config>` prints validation results before starting the
+daemon.
 
 Without `--config`, the daemon searches for the first existing config file in
 this order: `JOBS_COLLECTOR_CONFIG`, `./config.yaml` (or `.yml`/`.json`),

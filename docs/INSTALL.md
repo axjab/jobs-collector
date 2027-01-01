@@ -153,11 +153,14 @@ This performs a real network pass against configured sources. Expect exit `0`
 even when individual items or deliveries fail (retried or expired per the
 delivery deadline); only fatal errors return `1`. For a no-network check of the
 binary interface, `jobs-collector --help` prints the embedded man-style long
-help, `jobs-collector -h` prints short usage, and `jobs-collector` with no
-arguments exits `2` when no config file is discoverable; both help flags exit
-`0`. Without `--config`, the daemon searches `JOBS_COLLECTOR_CONFIG`, current
-directory `config.yaml`/`.yml`/`.json`, XDG config
-`${XDG_CONFIG_HOME:-$HOME/.config}/jobs-collector/config.yaml`/`.yml`/`.json`,
+help, `jobs-collector -h` prints short usage, and both exit `0`.
+`jobs-collector validate --config /etc/jobs-collector/config.yaml` validates and
+prints the resolved config/filter summary; `jobs-collector run --config ...`
+starts silently after validation. Bare `jobs-collector` on a terminal prompts
+with verbatim options `yes`, `no`, `help`; without a terminal it prints usage
+and exits `2`. Without `--config`, the daemon searches
+`JOBS_COLLECTOR_CONFIG`, current directory `config.yaml`/`.yml`/`.json`, XDG
+config `${XDG_CONFIG_HOME:-$HOME/.config}/jobs-collector/config.yaml`/`.yml`/`.json`,
 and `/etc/jobs-collector/config.yaml`/`.yml`/`.json`, first existing wins.
 
 Optional live notification test (sends a real message; not part of `just check`):

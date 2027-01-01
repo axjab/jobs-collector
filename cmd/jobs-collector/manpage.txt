@@ -5,7 +5,27 @@ NAME
 
 SYNOPSIS
        jobs-collector [--config <path>] [--once] [--full]
+       jobs-collector run [--config <path>] [--once] [--full]
+       jobs-collector validate [--config <path>]
        jobs-collector -h | --help
+
+COMMANDS
+       jobs-collector validate [--config <path>]
+              Resolve and validate the config and filter without starting
+              the daemon. Prints Config path and source, Filter path/mode,
+              and Status: valid. Exit 0 valid, 1 invalid, 2 no config.
+
+       jobs-collector run [--config <path>] [--once] [--full]
+              Validate silently, then run the daemon. Success prints no
+              validation summary; use validate or just run for visible
+              validation. Errors still print.
+
+       jobs-collector
+              With a terminal: show detected config and filter paths and
+              prompt with the verbatim options yes, no, help (default no).
+              help prints this manual; yes runs the daemon; no exits 0.
+              Without a terminal: do not prompt; print usage and exit 2.
+              Use jobs-collector run for scripts.
 
 CONFIG FILE (first existing wins; never merged)
        1. --config <path>                       explicit flag
@@ -36,7 +56,7 @@ FILTER PRIORITY (highest first)
 OPTIONS
        --config <path>  Main strict YAML/JSON config file; optional if a default
                         config file exists.
-       --once           Run one cycle and exit.
+       --once           Run one cycle and exit (run or legacy invocation).
        --full           Force the full pass first; requires --once.
        -h               Print this short help and exit.
        --help           Print this long help and exit.
@@ -45,6 +65,9 @@ LOAD SEQUENCE
        Resolve config path -> decode main config -> apply environment
        overrides -> apply defaults -> discover default filter file -> load
        filter file -> validate.
+
+       Existing flag-only invocations (jobs-collector --config ... --once)
+       remain supported and behave like jobs-collector run.
 
 CONFIG FORMAT
        Main config is strict .yaml/.yml or .json. Unknown fields and trailing
