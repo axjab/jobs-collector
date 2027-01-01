@@ -92,14 +92,23 @@ and provider-specific scraping languages.
 ## CLI
 
 ```text
-jobs-collector --config <path> [--once] [--full]
+jobs-collector [--config <path>] [--once] [--full]
 jobs-collector -h | --help
 ```
 
-- `--config` required; `--full` only with `--once`; `-h` prints short usage
-  and flags and `--help` prints the embedded man-style long help (including
-  configuration load order, environment overrides, and standalone filter-file
-  syntax); both exit 0.
+- Config path resolution is first existing wins, never merged:
+  1. explicit `--config <path>`;
+  2. `JOBS_COLLECTOR_CONFIG`;
+  3. `./config.yaml`, `./config.yml`, `./config.json`;
+  4. `${XDG_CONFIG_HOME:-$HOME/.config}/jobs-collector/config.yaml` (also
+     `.yml`/`.json`; `$HOME/.config` is used when `XDG_CONFIG_HOME` is unset or
+     empty);
+  5. `/etc/jobs-collector/config.yaml` (also `.yml`/`.json`).
+  An explicit `--config` or `JOBS_COLLECTOR_CONFIG` path is used as-is; a
+  missing file is an error and does not fall back to default locations.
+- `--full` only with `--once`; `-h` prints short usage and flags and `--help`
+  prints the embedded man-style long help (including configuration load order,
+  environment overrides, and standalone filter-file syntax); both exit 0.
 - `--once` runs one cycle: for each source in sorted ID order, full pass when
   `--full` or provider `backfill_done == false`; then fast pass for each source;
   then due pending deliveries; then NATS audit cleanup; health success is marked
@@ -112,7 +121,8 @@ jobs-collector -h | --help
 - Exit codes: 0 completed (anomalies/per-item failures/delivery failures do not
   change exit code; they are retried/expired per delivery contract); 1 fatal
   (invalid config/state, state/inbox I/O error, lock held, health bind failure,
-  NATS stream incompatibility); 2 usage error.
+  NATS stream incompatibility); 2 usage error, including no config file found
+  and no discoverable default.
 - Single instance: non-blocking `flock` on `{paths.state_dir}/lock`.
 
 ## Config (YAML with JSON compatibility, `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
@@ -124,6 +134,13 @@ document, unique mapping keys), `.json` remains accepted and decodes as strict
 JSON, and any other suffix (including uppercase or none) is rejected with
 `config: unsupported config file extension ...`. Both formats reject unknown
 fields and trailing data and share the same schema and defaults.
+When the config path is not supplied explicitly, startup resolves it in this
+order: `JOBS_COLLECTOR_CONFIG`, then the current directory (`config.yaml`,
+`config.yml`, `config.json`), then
+`${XDG_CONFIG_HOME:-$HOME/.config}/jobs-collector/` (`config.yaml`, `config.yml`,
+`config.json`), then `/etc/jobs-collector/` (`config.yaml`, `config.yml`,
+`config.json`). The first existing file wins and files are never merged. An
+explicit path (`--config` or `JOBS_COLLECTOR_CONFIG`) never falls back if missing.
 
 ```yaml
 paths:

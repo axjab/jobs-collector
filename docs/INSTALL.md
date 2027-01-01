@@ -152,9 +152,13 @@ sudo -u jobs-collector test -d /var/lib/jobs-collector/inbox && echo inbox-ok
 This performs a real network pass against configured sources. Expect exit `0`
 even when individual items or deliveries fail (retried or expired per the
 delivery deadline); only fatal errors return `1`. For a no-network check of the
-binary interface, `jobs-collector` with no arguments must exit `2`; `jobs-collector -h`
-prints short usage and `jobs-collector --help` prints the embedded man-style long help,
-both exiting `0`.
+binary interface, `jobs-collector --help` prints the embedded man-style long
+help, `jobs-collector -h` prints short usage, and `jobs-collector` with no
+arguments exits `2` when no config file is discoverable; both help flags exit
+`0`. Without `--config`, the daemon searches `JOBS_COLLECTOR_CONFIG`, current
+directory `config.yaml`/`.yml`/`.json`, XDG config
+`${XDG_CONFIG_HOME:-$HOME/.config}/jobs-collector/config.yaml`/`.yml`/`.json`,
+and `/etc/jobs-collector/config.yaml`/`.yml`/`.json`, first existing wins.
 
 Optional live notification test (sends a real message; not part of `just check`):
 
@@ -305,7 +309,7 @@ sudo userdel jobs-collector
 
 | Symptom | Cause / action |
 | --- | --- |
-| Exit `2` | Missing `--config`, unexpected args, or `--full` without `--once` |
+| Exit `2` | No config found and no default discoverable, unexpected args, or `--full` without `--once` |
 | Exit `1`, `config: ...` | Unknown/malformed field or bad env override; config is validated before any filesystem writes |
 | Exit `1`, `state: lock held` | Another instance is running, or a manual `--once` raced the service; stop the service or use its scheduled cycle |
 | Exit `1`, `listen health.addr` | Port already bound; change `health.addr` or clear it |

@@ -56,6 +56,11 @@ cp config.example.yaml config.yaml   # edit paths.state_dir/paths.inbox_dir to w
 just run once config.yaml
 ```
 
+Without `--config`, the daemon searches for the first existing config file in
+this order: `JOBS_COLLECTOR_CONFIG`, `./config.yaml` (or `.yml`/`.json`),
+`${XDG_CONFIG_HOME:-$HOME/.config}/jobs-collector/config.yaml` (or `.yml`/`.json`),
+and `/etc/jobs-collector/config.yaml` (or `.yml`/`.json`). Files are never merged.
+
 Configuration files use `.yaml` or `.yml` as the canonical YAML format; `.json`
 remains accepted for compatibility. The format is selected by a case-sensitive
 filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
@@ -120,7 +125,7 @@ disables `health.addr`. List fields (`delivery.hook.cmd`,
 arrays (or `null` to clear) regardless of the config file format, for example
 `JOBS_COLLECTOR_DELIVERY_HOOK_CMD='["/usr/local/bin/notify"]'`. Legacy flat
 variable names are ignored like other unrelated `JOBS_COLLECTOR_*` variables,
-and `--config` remains required.
+and `--config` remains optional when a default config file is discoverable.
 
 For secrets, any of those variables can be supplied from a file instead by
 setting its `_FILE` companion, such as

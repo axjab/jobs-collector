@@ -4,42 +4,51 @@ NAME
        jobs-collector - watch job sources and emit posting events
 
 SYNOPSIS
-       jobs-collector --config <path> [--once] [--full]
+       jobs-collector [--config <path>] [--once] [--full]
        jobs-collector -h | --help
 
-CONFIG PRIORITY (highest first)
-       1. CLI: --config <path> selects the main config file. It is required.
-       2. Environment variables override the main config:
-            JOBS_COLLECTOR_<UPPER_PATH> overrides that leaf key.
-            JOBS_COLLECTOR_<UPPER_PATH>_FILE supplies the same value from a file.
-            Setting both VAR and VAR_FILE is an error.
-       3. Values in the main config file.
-       4. Built-in defaults for omitted optional fields.
-       5. Fallback filter discovery, only if no filter setting exists:
-            filter.yaml, then filter.yml, next to the main config.
+CONFIG FILE (first existing wins; never merged)
+       1. --config <path>                       explicit flag
+       2. JOBS_COLLECTOR_CONFIG                 explicit environment path
+       3. ./config.yaml, ./config.yml, ./config.json
+       4. $XDG_CONFIG_HOME/jobs-collector/config.yaml|yml|json
+          (or ~/.config/jobs-collector/config.yaml|yml|json when
+           XDG_CONFIG_HOME is unset or empty)
+       5. /etc/jobs-collector/config.yaml|yml|json
+
+       An explicit --config or JOBS_COLLECTOR_CONFIG path is used as-is; a
+       missing file is an error and does not fall back to default locations.
+
+VALUE PRIORITY (highest first)
+       1. Environment overrides: JOBS_COLLECTOR_<UPPER_PATH> (and its _FILE
+          companion) override leaf values in the selected config file.
+       2. Values in the selected config file.
+       3. Built-in defaults for omitted optional fields.
 
 FILTER PRIORITY (highest first)
        1. JOBS_COLLECTOR_FILTER (inline mapping) or
           JOBS_COLLECTOR_FILTER_FILE (path); mutually exclusive.
-       2. Inline filter or filter_file in the main config; mutually exclusive.
-       3. Default filter.yaml, then filter.yml next to the main config.
-          Discovery runs only at startup; both files present is an error.
+       2. Inline filter or filter_file in the selected config file; mutually
+          exclusive.
+       3. Default filter.yaml, then filter.yml next to the selected config
+          file. Discovery runs only at startup; both present is an error.
 
 OPTIONS
-       --config <path>  Main strict YAML/JSON config file (required).
+       --config <path>  Main strict YAML/JSON config file; optional if a default
+                        config file exists.
        --once           Run one cycle and exit.
        --full           Force the full pass first; requires --once.
        -h               Print this short help and exit.
        --help           Print this long help and exit.
 
 LOAD SEQUENCE
-       Decode main config -> apply environment overrides -> apply defaults ->
-       discover default filter file -> load filter file -> validate.
+       Resolve config path -> decode main config -> apply environment
+       overrides -> apply defaults -> discover default filter file -> load
+       filter file -> validate.
 
 CONFIG FORMAT
        Main config is strict .yaml/.yml or .json. Unknown fields and trailing
-       data are rejected. The config file is required; there is no default
-       --config path. Environment values are validated like file values.
+       data are rejected. Environment values are validated like file values.
 
 FILTER FILE
        A standalone filter file (filter_file, JOBS_COLLECTOR_FILTER_FILE, or
