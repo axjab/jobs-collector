@@ -627,7 +627,10 @@ Pending records whose stored sink does not match the configured delivery mode
   startup and lazily at publish. Initial NATS unavailability is non-fatal:
   `nats_unavailable` is logged at error with error detail, health is degraded,
   and ingestion queues until outbox caps with retry/backoff.
-- Configured stream is ensured on first publish: if missing, create with file
+- Configured stream is ensured after a successful startup connect, best-effort:
+  success logs `nats_stream_ready` at info with `stream`; failure logs
+  `nats_stream_failed` at error, stays non-fatal, and leaves ensure
+  to publish; it is ensured again on publish. If missing, create with file
   storage, replica 1, subjects `<delivery.nats.subject_prefix>.>`; if existing, require
   that exact subject filter and refuse to mutate an incompatible stream.
 - Publish subject `<delivery.nats.subject_prefix>.<source>`, payload exact event JSON,
@@ -713,7 +716,8 @@ Pending records whose stored sink does not match the configured delivery mode
     `notifications.count_mismatch:true`; it remains logged and sent to `notifications.alert_cmd`.
   - Significant events (`SignificantMessage`): `delivery_expired`,
     `delivery_sink_mismatch`, `event_file_missing`, `outbox_full`,
-    `nats_unavailable`, `nats_connected` with scalar fields as body, priority
+    `nats_unavailable`, `nats_stream_failed`, `nats_connected` with scalar
+    fields as body, priority
     4/tags `rotating_light` for errors, 4/`warning` for warnings, 3/
     `information` for recovery.
 - Delivery to notification channels is best-effort: failures log
@@ -742,10 +746,11 @@ Structured stderr log contract: `ts` UTC RFC3339 ms, `level`
 `info|warn|error`, `event`, `message`, plus scalar context. Info events:
 `run_start`, `health_listening`, `full_pass`, `fast_pass`, `event_emitted`,
 `event_filtered`, `filter_file_discovered`, `filter_reloaded`, `hook_ok`,
-`event_spooled`, `nats_published`, `nats_connected`, `outbox_resumed`, `run_done`.
+`event_spooled`, `nats_published`, `nats_connected`, `nats_stream_ready`,
+`outbox_resumed`, `run_done`.
 Warning/error events:
 `anomaly`, `filter_empty`, `filter_reload_failed`, `invalid_item`, `detail_failed`, `hook_failed`,
-`nats_unavailable`, `nats_publish_failed`, `delivery_sink_mismatch`,
+`nats_unavailable`, `nats_stream_failed`, `nats_publish_failed`, `delivery_sink_mismatch`,
  `delivery_expired`, `outbox_full`, `event_file_missing`, `alert_failed`,
  `notify_failed`, `notify_dropped`, `audit_cleanup_failed`,
  `health_server_failed`, `health_shutdown_failed`.

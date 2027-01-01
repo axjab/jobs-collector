@@ -215,6 +215,30 @@ func TestConnectValidationAndClose(t *testing.T) {
 	}
 }
 
+func TestEnsureStreamValidationAndClose(t *testing.T) {
+	var nilPublisher *Publisher
+	if err := nilPublisher.EnsureStream(context.Background()); err == nil {
+		t.Fatal("nil publisher EnsureStream succeeded")
+	}
+	closed := New(Options{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"})
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.EnsureStream(context.Background()); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("closed EnsureStream error = %v", err)
+	}
+	bad := New(Options{URL: "http://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"})
+	if err := bad.EnsureStream(context.Background()); err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("bad URL EnsureStream error = %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p := New(Options{URL: "nats://example:4222", Stream: "JOBS", SubjectPrefix: "jobs"})
+	if err := p.EnsureStream(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled EnsureStream error = %v", err)
+	}
+}
+
 func TestSafeNilAndClose(t *testing.T) {
 	var nilPublisher *Publisher
 	if nilPublisher.Connected() {

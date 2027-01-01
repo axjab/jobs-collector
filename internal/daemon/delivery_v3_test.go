@@ -30,7 +30,9 @@ type fakePublisher struct {
 	mu           sync.Mutex
 	calls        []fakePublish
 	err          error
+	ensureErr    error
 	connectCalls int
+	ensureCalls  int
 	connected    bool
 	closed       bool
 }
@@ -45,6 +47,13 @@ func (f *fakePublisher) Connect(_ context.Context) error {
 	}
 	f.connected = true
 	return nil
+}
+
+func (f *fakePublisher) EnsureStream(_ context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ensureCalls++
+	return f.ensureErr
 }
 
 func (f *fakePublisher) Publish(_ context.Context, subject, msgID string, payload []byte) error {
@@ -326,6 +335,69 @@ func logLevel(t *testing.T, logs, eventName string) string {
 	return ""
 }
 
+func TestNATSStartupEnsuresStream(t *testing.T) {
+	clock := newFakeClock()
+	cfg := natsTestConfig(t)
+	cfg.Polling.BackfillEmit = false
+	pub := &fakePublisher{}
+	providers := map[string]source.Provider{"alpha": &fakeProvider{}}
+	seedState(t, cfg, nil)
+
+	logs := runProvidersCycleWithSink(t, cfg, providers, pub, clock)
+	pub.mu.Lock()
+	calls := pub.ensureCalls
+	pub.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("EnsureStream calls = %d, want 1", calls)
+	}
+	if got := logLevel(t, logs, "nats_stream_ready"); got != "info" {
+		t.Fatalf("nats_stream_ready level = %q, want info", got)
+	}
+	found := false
+	for _, l := range parseLogs(t, logs) {
+		if l["event"] == "nats_stream_ready" {
+			found = true
+			if l["stream"] != config.DefaultNatsStream {
+				t.Fatalf("nats_stream_ready stream = %v, want %q", l["stream"], config.DefaultNatsStream)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing nats_stream_ready log: %s", logs)
+	}
+}
+
+func TestNATSStreamEnsureFailureIsNonFatal(t *testing.T) {
+	clock := newFakeClock()
+	cfg := natsTestConfig(t)
+	cfg.Polling.BackfillEmit = true
+	pub := &fakePublisher{ensureErr: errors.New("jetstream not enabled")}
+	providers := map[string]source.Provider{"alpha": &fakeProvider{items: []source.Item{
+		{ExternalID: "7", URL: "https://example.test/job/7", Title: "Good"},
+	}}}
+	seedState(t, cfg, nil)
+
+	logs := runProvidersCycleWithSink(t, cfg, providers, pub, clock)
+	if !strings.Contains(logs, `"event":"nats_stream_failed"`) || !strings.Contains(logs, "jetstream not enabled") {
+		t.Fatalf("missing nats_stream_failed error log: %s", logs)
+	}
+	if got := logLevel(t, logs, "nats_stream_failed"); got != "error" {
+		t.Fatalf("nats_stream_failed level = %q, want error", got)
+	}
+	if strings.Contains(logs, `"event":"nats_stream_ready"`) {
+		t.Fatalf("nats_stream_ready logged despite setup failure: %s", logs)
+	}
+	if !strings.Contains(logs, `"event":"nats_published"`) {
+		t.Fatalf("startup stream failure blocked delivery: %s", logs)
+	}
+	pub.mu.Lock()
+	calls := append([]fakePublish(nil), pub.calls...)
+	pub.mu.Unlock()
+	if len(calls) != 1 {
+		t.Fatalf("publish calls = %d, want 1", len(calls))
+	}
+}
+
 func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
@@ -346,6 +418,12 @@ func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
 	pub.mu.Unlock()
 	if calls != 1 {
 		t.Fatalf("Connect calls = %d, want 1", calls)
+	}
+	pub.mu.Lock()
+	ensures := pub.ensureCalls
+	pub.mu.Unlock()
+	if ensures != 0 {
+		t.Fatalf("EnsureStream calls after failed Connect = %d, want 0", ensures)
 	}
 }
 

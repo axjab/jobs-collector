@@ -35,6 +35,7 @@ const (
 // publisher is the optional NATS publisher used by the NATS sink.
 type publisher interface {
 	Connect(ctx context.Context) error
+	EnsureStream(ctx context.Context) error
 	Publish(ctx context.Context, subject, msgID string, payload []byte) error
 	Connected() bool
 	Close() error
@@ -144,6 +145,17 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 			fields := map[string]any{"error": safeError(err)}
 			r.log("error", "nats_unavailable", "NATS connection unavailable; events will be queued", fields)
 			r.notifySignificant("nats_unavailable", "jobs-collector NATS unavailable", "error", fields)
+		} else if err := r.publisher.EnsureStream(ctx); err != nil {
+			fields := map[string]any{
+				"stream": r.cfg.Delivery.NATS.Stream,
+				"error":  safeError(err),
+			}
+			r.log("error", "nats_stream_failed", "NATS stream setup failed; events will be queued", fields)
+			r.notifySignificant("nats_stream_failed", "jobs-collector NATS stream setup failed", "error", fields)
+		} else {
+			r.log("info", "nats_stream_ready", "NATS stream ready", map[string]any{
+				"stream": r.cfg.Delivery.NATS.Stream,
+			})
 		}
 	}
 	r.refreshHealth()

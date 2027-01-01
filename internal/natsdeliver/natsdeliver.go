@@ -72,6 +72,36 @@ func (p *Publisher) Connect(ctx context.Context) error {
 	return p.ensureConnectedLocked(ctx)
 }
 
+// EnsureStream verifies the configured stream and creates it if missing. It
+// connects lazily if needed, is safe to call repeatedly, and refuses to modify
+// an existing stream whose subject filter is incompatible.
+func (p *Publisher) EnsureStream(ctx context.Context) error {
+	if p == nil {
+		return errors.New("natsdeliver: nil publisher")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := validateOptions(p.opts); err != nil {
+		return err
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return errors.New("natsdeliver: publisher is closed")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := p.ensureConnectedLocked(ctx); err != nil {
+		return err
+	}
+	streamCtx, cancel := context.WithTimeout(ctx, p.publishTimeout())
+	defer cancel()
+	return p.ensureStreamLocked(streamCtx)
+}
+
 // Publish sends payload to subject as a JetStream message with the standard
 // JSON content type and msgID as the deduplication ID, waiting for the stream
 // acknowledgement.

@@ -233,7 +233,8 @@ journalctl -u jobs-collector -o cat | tail -20 | jq .
 ```
 
 Expected on startup: `run_start`, `health_listening` (if `health.addr` set),
-then `full_pass`/`fast_pass`. On a new posting: `event_emitted` followed by
+then `full_pass`/`fast_pass`. In NATS mode a successful startup connect and
+stream setup also log `nats_stream_ready`. On a new posting: `event_emitted` followed by
 `event_spooled` (spool, no hook), `hook_ok`, or `nats_published`.
 
 Check health:
@@ -262,10 +263,13 @@ Only needed for `delivery.mode: "nats"`:
 - Run a single-node NATS server with JetStream file storage enabled, reachable
   at `delivery.nats.url`. Single-node durability is the intended first
   deployment; broker host/disk loss is outside the first implementation.
-- The stream is created automatically on first publish with subjects
-  `<delivery.nats.subject_prefix>.>` and file storage, replica 1. Do not
-  pre-create it with a different subject filter — the daemon refuses to mutate
-  an incompatible stream and exits `1`.
+- The stream is created automatically after a successful startup connect (and
+  again on first publish) with subjects `<delivery.nats.subject_prefix>.>` and
+  file storage, replica 1. Startup stream setup success logs
+  `nats_stream_ready` at info with `stream`; failure logs `nats_stream_failed`
+  and stays non-fatal, with publish retrying it. Do not pre-create it with a
+  different subject filter — the daemon refuses to mutate an incompatible
+  stream and publish fails until the stream or config is fixed.
 - Payload is the exact event JSON on subject `<prefix>.<source>`, with
   `Content-Type: application/json` and `Nats-Msg-Id: <event_id>`. Consumers
   must be idempotent: a crash after publish but before state save can republish
@@ -318,11 +322,11 @@ sudo userdel jobs-collector
 | Exit `1`, `config: ...` | Unknown/malformed field or bad env override; config is validated before any filesystem writes |
 | Exit `1`, `state: lock held` | Another instance is running, or a manual `--once` raced the service; stop the service or use its scheduled cycle |
 | Exit `1`, `listen health.addr` | Port already bound; change `health.addr` or clear it |
-| Exit `1`, NATS stream error | Existing stream's subject filter differs from `<delivery.nats.subject_prefix>.>`; recreate the stream or fix the config |
+| `nats_stream_failed` / `nats_publish_failed` | Startup stream setup or publish failed (JetStream disabled, permissions, or existing stream subject filter differs from `<delivery.nats.subject_prefix>.>`); recreate the stream or fix the config |
 | Health `starting` for longer than expected | First full pass still running (large source, backfill pending, or slow detail requests); inspect `full_pass` logs |
 | Health `stale` | No completed cycle within `2 * polling.fast_interval_seconds`; check service logs and outbound network access |
 | Health `outbox_full` | Delivery sink unavailable or failing past retry window; check `hook_failed`/`nats_publish_failed` logs and sink |
-| Health `nats_unavailable` | Broker unreachable or credentials rejected; URLs are redacted in logs, verify `delivery.nats.url` / `delivery.nats.creds_file` |
+| Health `nats_unavailable` | Broker unreachable, credentials rejected, or NATS publish failing; URLs are redacted in logs, verify `delivery.nats.url` / `delivery.nats.creds_file` and `nats_stream_failed` logs |
 | No notifications | Notifications are best-effort and silent on success; check `notify_failed`/`notify_dropped` logs, `notifications.channels: []`, and the ntfy URL |
 | `delivery_expired` | Event exceeded `delivery.max_age_seconds` (default 24 h) without sink success; delivery is deliberately dropped after the deadline |
 | `delivery_sink_mismatch` | Pending records were created under a different delivery mode; expected after switching spool↔NATS, they are marked failed |
