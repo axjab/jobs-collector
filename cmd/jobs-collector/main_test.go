@@ -51,14 +51,16 @@ func TestRunLongHelpPrintsEmbeddedManual(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"JOBS-COLLECTOR(1)",
-		"CONFIG LOAD ORDER",
-		"5. Discover a default filter file",
+		"CONFIG PRIORITY (highest first)",
+		"1. CLI: --config <path>",
+		"2. Environment variables override the main config",
+		"5. Fallback filter discovery",
+		"FILTER PRIORITY (highest first)",
 		"JOBS_COLLECTOR_FILTER_FILE",
+		"LOAD SEQUENCE",
 		"FILTER FILE",
 		"Do NOT wrap it in filter:",
-		"Example standalone filter.yml:",
 		"filter_file_discovered",
-		"new posting filter detected",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("long help missing %q; output=%s", want, out)

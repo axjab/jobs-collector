@@ -1,165 +1,79 @@
 JOBS-COLLECTOR(1)                 User Commands                JOBS-COLLECTOR(1)
 
 NAME
-       jobs-collector - watch configured job sources and emit posting events
+       jobs-collector - watch job sources and emit posting events
 
 SYNOPSIS
        jobs-collector --config <path> [--once] [--full]
        jobs-collector -h | --help
 
-DESCRIPTION
-       jobs-collector watches configured job sources through provider adapters,
-       deduplicates postings by source-qualified identity, optionally enriches
-       details, applies the posting filter to each new canonical posting, and
-       emits one immutable JSON event per allowed posting. Delivery is
-       at-least-once. Notifications are best-effort. The daemon writes only
-       inside configured paths.state_dir and paths.inbox_dir.
+CONFIG PRIORITY (highest first)
+       1. CLI: --config <path> selects the main config file. It is required.
+       2. Environment variables override the main config:
+            JOBS_COLLECTOR_<UPPER_PATH> overrides that leaf key.
+            JOBS_COLLECTOR_<UPPER_PATH>_FILE supplies the same value from a file.
+            Setting both VAR and VAR_FILE is an error.
+       3. Values in the main config file.
+       4. Built-in defaults for omitted optional fields.
+       5. Fallback filter discovery, only if no filter setting exists:
+            filter.yaml, then filter.yml, next to the main config.
+
+FILTER PRIORITY (highest first)
+       1. JOBS_COLLECTOR_FILTER (inline mapping) or
+          JOBS_COLLECTOR_FILTER_FILE (path); mutually exclusive.
+       2. Inline filter or filter_file in the main config; mutually exclusive.
+       3. Default filter.yaml, then filter.yml next to the main config.
+          Discovery runs only at startup; both files present is an error.
 
 OPTIONS
-       --config <path>
-              Path to the main configuration file. Required. Only lowercase
-              .yaml, .yml, and .json suffixes are accepted.
+       --config <path>  Main strict YAML/JSON config file (required).
+       --once           Run one cycle and exit.
+       --full           Force the full pass first; requires --once.
+       -h               Print this short help and exit.
+       --help           Print this long help and exit.
 
-       --once Run one cycle and exit.
+LOAD SEQUENCE
+       Decode main config -> apply environment overrides -> apply defaults ->
+       discover default filter file -> load filter file -> validate.
 
-       --full Run the full pass first. Requires --once.
-
-       -h     Print short usage and flag summary and exit.
-
-       --help Print this long manual-style help and exit.
-
-EXIT STATUS
-       0      Success. Per-item, delivery, and notification failures do not
-              change the exit status when the cycle completes.
-       1      Fatal configuration, state, lock, I/O, NATS compatibility, or
-              health bind error.
-       2      Usage error.
-
-CONFIGURATION FORMAT
-       The main config file is strict YAML for .yaml or .yml and strict JSON
-       for .json. Unknown fields and trailing data are rejected. JSON is also
-       accepted as the filter mapping format.
-
-CONFIG LOAD ORDER
-       config.Load performs these steps in order:
-
-       1. Validate the main config filename suffix (.yaml, .yml, or .json).
-       2. Read and strictly decode the main config file.
-       3. Apply environment overrides:
-          - JOBS_COLLECTOR_FILTER and JOBS_COLLECTOR_FILTER_FILE are processed
-            first and are mutually exclusive. Either replaces the config
-            file's filter/filter_file. JOBS_COLLECTOR_FILTER contains a whole
-            inline filter mapping; JOBS_COLLECTOR_FILTER_FILE names a
-            standalone filter file.
-          - All other JOBS_COLLECTOR_<UPPER_PATH> leaf overrides are applied
-            recursively (dots become underscores, upper-cased). List values
-            are JSON arrays; a direct variable or its _FILE companion can be
-            used, but not both. The config file remains required.
-       4. Apply defaults for omitted optional delivery, notification, and
-          related fields.
-       5. Discover a default filter file if no inline filter, filter_file, or
-          filter environment override is set: look in the directory containing
-          the main config file for filter.yaml, then filter.yml. If both exist,
-          loading fails instead of choosing silently. Discovery runs only at
-          startup; a file created later requires a restart to be discovered.
-       6. Hydrate the configured/discovered standalone filter file with the
-          same strict schema as an inline filter. Inline filter and filter_file
-          are mutually exclusive. A relative explicit filter_file path resolves
-          from the daemon working directory; a discovered default is next to
-          the main config.
-       7. Validate all configuration values, including filter conditions.
-
-       After startup, the daemon hot-reloads the active filter file at the
-       start of every per-source Fast and Full pass. Existing seen entries are
-       never replayed or re-evaluated.
-
-ENVIRONMENT
-       JOBS_COLLECTOR_<UPPER_PATH>
-              Override a leaf config key; for example paths.state_dir becomes
-              JOBS_COLLECTOR_PATHS_STATE_DIR. Values are validated like config
-              file values. Legacy flat names are ignored.
-
-       JOBS_COLLECTOR_<UPPER_PATH>_FILE
-              Read the value from the named file (trailing CR/LF removed).
-              Setting both the direct variable and its _FILE companion is an
-              error. JOBS_COLLECTOR_FILTER_FILE is the exception: it names the
-              hot-reloaded filter file path itself.
-
-       JOBS_COLLECTOR_FILTER
-              Whole inline filter mapping as YAML or JSON. Mutually exclusive
-              with JOBS_COLLECTOR_FILTER_FILE.
-
-       JOBS_COLLECTOR_FILTER_FILE
-              Path to a standalone hot-reloaded filter file. Mutually exclusive
-              with JOBS_COLLECTOR_FILTER.
+CONFIG FORMAT
+       Main config is strict .yaml/.yml or .json. Unknown fields and trailing
+       data are rejected. The config file is required; there is no default
+       --config path. Environment values are validated like file values.
 
 FILTER FILE
-       A standalone filter file (filter_file, default discovery, or
-       JOBS_COLLECTOR_FILTER_FILE) contains include and exclude at the root.
-       Do NOT wrap it in filter:; that wrapper is only for the inline block in
-       the main config file.
+       A standalone filter file (filter_file, JOBS_COLLECTOR_FILTER_FILE, or
+       a discovered default) contains include and exclude at the root.
+       Do NOT wrap it in filter:. Example:
 
-       Example standalone filter.yml:
            include:
              - { field: location, containing: [Canada] }
              - { field: title, containing: [analyst] }
            exclude:
              - { field: title, containing: [manager] }
 
-       Example inline main config block:
+       Inline main-config form keeps the wrapper:
            filter:
              include:
-               - { field: location, containing: [Canada] }
-             exclude:
-               - { field: title, containing: [manager] }
+               - { field: title, containing: [analyst] }
 
-       Condition fields:
-           title, company, description_text
-                  Require containing: a non-empty list of non-empty substring
-                  tokens; matching is Unicode lower-case substring matching.
-           location
-                  Same containing rule, checked independently against every
-                  location's label, city, region, and country.
-           work_mode
-                  Requires one_of: a non-empty list of exact lowercase values
-                  onsite, hybrid, or remote. Null/unknown work_mode never
-                  matches either an include or an exclude condition.
+       Conditions:
+           title, company, description_text, location -> containing: [text]
+           work_mode -> one_of: [onsite, hybrid, remote]
 
-       Semantics:
-           include conditions are ORed. If include is absent or empty, every
-           posting is allowed. exclude conditions are ORed and win over
-           include. Excluding a broad text token is durable (for example,
-           title manager suppresses "Manager & Analyst"). Filter runs on the
-           final posting after enrichment or the provider fallback, before
-           UUID/event/state/spool/notification; filtered postings are recorded
-           in state as delivery_status "filtered" and never delivered.
+       include is ORed and absent/empty include allows all. exclude is ORed
+       and wins over include. Text matching is case-insensitive substring;
+       work_mode is exact and never inferred. A non-matching posting is saved
+       as seen with delivery_status "filtered" and is never emitted or notified.
 
-       Hot reload and logs:
-           At each Fast/Full pass boundary the filter file is checked by inode,
-           mode, size, and modification time; changed files are strictly
-           validated and the compiled matcher is swapped atomically. Atomic
-           renames and in-place edits are detected. A valid startup discovery
-           logs event filter_file_discovered at info with path and a message
-           stating a new posting filter was detected. A valid reload logs
-           filter_reloaded at info with "new posting filter detected and
-           loaded". An explicitly empty filter logs filter_empty at warn.
-           Missing, unreadable, malformed, or invalid updates keep the previous
-           matcher, log filter_reload_failed at warn with sanitized error text
-           (never filter tokens), and retry on later passes; identical repeated
-           failures are logged once. Discovery of filter.yaml/filter.yml next
-           to the main config occurs only at startup.
+HOT RELOAD
+       The active filter file is re-read at the start of each per-source Fast
+       and Full pass. Valid startup discovery logs filter_file_discovered with
+       the path; a valid reload logs filter_reloaded. An explicitly empty
+       filter logs filter_empty. Missing, unreadable, or invalid updates keep
+       the previous filter and log filter_reload_failed.
 
-FILES
-       filter.yaml, filter.yml
-              Default standalone filter files discovered next to the main
-              configuration when no filter setting is supplied.
-       <config>
-              Main strict YAML/JSON config, passed with --config.
-       <paths.state_dir>, <paths.inbox_dir>
-              Configured state and event spool locations; the daemon does not
-              write outside them.
-
-SEE ALSO
-       docs/SPEC.md, README.md, docs/INSTALL.md in the source distribution.
+RELATED
+       docs/SPEC.md, README.md, docs/INSTALL.md.
 
 JOBS-COLLECTOR(1)                 User Commands                JOBS-COLLECTOR(1)
