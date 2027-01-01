@@ -199,7 +199,7 @@ health:
   addr: "127.0.0.1:8080"
 filter:
   include:
-    - { field: location, containing: [ottawa, gatineau] }
+    - { field: location, containing: [remote] }
     - { field: title,    containing: [analyst] }
   exclude:
     - { field: title,    containing: [manager] }
@@ -209,9 +209,9 @@ sources:
     options:
       base_url: "https://jobs.rbc.com"
       slices:
-        - name: ottawa-gatineau
+        - name: city-example
           selected_fields:
-            city: [OTTAWA, GATINEAU]
+            city: [CITY]
 ```
 
 Defaults for omitted optional delivery fields: `delivery.mode: "spool"`,
@@ -942,14 +942,15 @@ caps are 2 MiB search/detail and 64 MiB streaming feed.
 
 ## Deployment
 
-Checked-in `config.example.yaml` targets
-`paths.state_dir: "/home/forge/src/jobs-collector/tmp"`,
-`paths.inbox_dir: "/home/forge/src/jobs-collector/tmp/inbox"`, `delivery.mode: "nats"`,
+Checked-in `etc/config.example.yaml` targets the generic system paths
+`paths.state_dir: "/var/lib/jobs-collector"`,
+`paths.inbox_dir: "/var/lib/jobs-collector/inbox"`, `delivery.mode: "nats"`,
 `delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
 `health.addr: "127.0.0.1:8080"`, `notifications.channels: [{"type":"ntfy"}]` targeting
 `https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The optional
 `filter` block is commented out so quick-start copies emit all postings; uncommenting it
-enables the Posting filter rules above. The default delivery
+enables the Posting filter rules above. A generic standalone mapping example lives at
+`etc/filter.example.yaml`. The default delivery
 mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
 Future systemd deploy artifact name is `jobs-collector.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.

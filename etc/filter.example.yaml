@@ -1,0 +1,10 @@
+# Standalone posting filter example.
+# Copy next to the config file as filter.yaml (or filter.yml) to enable
+# default discovery, or set filter_file to this path. See docs/SPEC.md.
+
+include:
+  - { field: title,    containing: [analyst] }
+  - { field: location, containing: [remote] }
+
+exclude:
+  - { field: title,    containing: [manager] }

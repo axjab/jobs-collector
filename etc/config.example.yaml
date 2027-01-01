@@ -1,8 +1,9 @@
 # jobs-collector example configuration.
+# Copy to /etc/jobs-collector/config.yaml (or a local config.yaml) and edit.
 
 paths:
-  state_dir: /home/forge/src/jobs-collector/tmp
-  inbox_dir: /home/forge/src/jobs-collector/tmp/inbox
+  state_dir: /var/lib/jobs-collector
+  inbox_dir: /var/lib/jobs-collector/inbox
 
 health: { addr: "127.0.0.1:8080" }
 
@@ -47,11 +48,12 @@ notifications:
 # exclusive). A filter_file is hot-reloaded at each pass boundary; relative
 # paths resolve from the daemon working directory. When neither is set, a
 # filter.yaml or filter.yml next to this config file is discovered at startup.
+# A standalone example lives at etc/filter.example.yaml.
 # filter_file: "./filter.yaml"  # or "./filter.yml"
 # filter:
 #   include:
-#     - { field: location, containing: [ottawa, gatineau] }
 #     - { field: title,    containing: [analyst] }
+#     - { field: location, containing: [remote] }
 #   exclude:
 #     - { field: title,    containing: [manager] }
 
@@ -61,9 +63,9 @@ sources:
     options:
       base_url: "https://jobs.rbc.com"
       slices:
-        - name: ottawa-gatineau
+        - name: city-example
           selected_fields:
-            city: [OTTAWA]
+            city: [CITY]
         - name: keywords-example
           keywords: analyst
   - id: scotiabank

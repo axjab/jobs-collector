@@ -9,7 +9,7 @@
 #   release                       publish a GitHub release through an interactive wizard
 #   clean                         remove build artifacts
 #
-# Settings: CONFIG is a path to a .yaml, .yml, or .json config file; see config.example.yaml.
+# Settings: CONFIG is a path to a .yaml, .yml, or .json config file; see etc/config.example.yaml.
 # State and inbox paths live in that config, not in this justfile.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]

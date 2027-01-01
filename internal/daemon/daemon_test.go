@@ -1287,11 +1287,11 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 }
 
 func TestConfigExampleValid(t *testing.T) {
-	cfg, err := config.Load("../../config.example.yaml")
+	cfg, err := config.Load("../../etc/config.example.yaml")
 	if err != nil {
-		t.Fatalf("config.example.yaml invalid: %v", err)
+		t.Fatalf("etc/config.example.yaml invalid: %v", err)
 	}
-	if cfg.Paths.StateDir != "/home/forge/src/jobs-collector/tmp" || cfg.Paths.InboxDir != "/home/forge/src/jobs-collector/tmp/inbox" ||
+	if cfg.Paths.StateDir != "/var/lib/jobs-collector" || cfg.Paths.InboxDir != "/var/lib/jobs-collector/inbox" ||
 		cfg.Delivery.Mode != "nats" || cfg.Delivery.NATS.URL != "nats://127.0.0.1:4222" ||
 		len(cfg.Delivery.Hook.Cmd) != 0 ||
 		cfg.Delivery.MaxAgeSeconds != 86400 || cfg.Delivery.Outbox.MaxEvents != 1000 ||

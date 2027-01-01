@@ -42,6 +42,7 @@ explicit and never part of `just check`.
 - `docs/` — specification (`SPEC.md`), installation playbook (`INSTALL.md`), data-flow
   overview (`ARCHITECTURE.md`), and architecture diagram (`daemon-architecture.html`,
   `architecture.gif`).
+- `etc/` — checked-in generic example configuration and standalone filter mapping.
 - `cmd/jobs-collector/` — CLI flags, signals, exit codes.
 - `cmd/jobs-collector-notify/` — real notification test command used by
   `just notify-test`.

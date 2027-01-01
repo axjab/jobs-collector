@@ -61,7 +61,7 @@ Formatting and vetting are folded into `just check`; apply formatting with
 ```sh
 just check
 just build
-cp config.example.yaml config.yaml   # edit paths.state_dir/paths.inbox_dir to writable paths
+cp etc/config.example.yaml config.yaml   # edit paths.state_dir/paths.inbox_dir to writable paths
 just run once config.yaml
 ```
 
@@ -78,8 +78,9 @@ Configuration files use `.yaml` or `.yml` as the canonical YAML format; `.json`
 remains accepted for compatibility. The format is selected by a case-sensitive
 filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
 any other suffix (including uppercase or none) is rejected.
-`config.example.yaml` targets `/home/forge/src/jobs-collector/tmp`; for a
-non-root local run, point `paths.state_dir` and `paths.inbox_dir` at a writable
+`etc/config.example.yaml` uses the generic system paths
+`/var/lib/jobs-collector` and `/var/lib/jobs-collector/inbox`; for a non-root
+local run, point `paths.state_dir` and `paths.inbox_dir` at a writable
 directory.
 The daemon writes only inside those two directories. The default
 `delivery.mode: "spool"` writes
@@ -89,7 +90,7 @@ atomic event files and optionally invokes `delivery.hook.cmd`;
 `health.addr` (for example `127.0.0.1:8080`) to enable the opt-in `GET /health`
 heartbeat; leave it empty to disable it. Add more providers under `sources` with
 registered adapter types; `type` selects the adapter (`rbc`, `scotiabank`).
-Scotiabank configuration is shown in `config.example.yaml`; adapter contracts
+Scotiabank configuration is shown in `etc/config.example.yaml`; adapter contracts
 are in `docs/SPEC.md`. Notifications default to `type:"ntfy"` at
 `https://ntfy.sh/jobs-alert`; override `notifications.channels[].url` or set
 `notifications.channels: []` to disable. Run `just notify-test` (optionally with
@@ -120,7 +121,8 @@ if both exist, config load fails rather than choosing silently. Discovery happen
 only at startup; create/edit the file during a run only if it was already
 discovered or explicitly configured. `filter: {}` is an explicit empty filter
 and disables default discovery while matching all postings. Both example keys
-are commented out in `config.example.yaml`; see `docs/SPEC.md` Posting filter.
+are commented out in `etc/config.example.yaml`; a generic standalone example is
+at `etc/filter.example.yaml`. See `docs/SPEC.md` Posting filter.
 
 Every leaf config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become

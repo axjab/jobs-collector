@@ -79,7 +79,7 @@ FILTER FILE
        Do NOT wrap it in filter:. Example:
 
            include:
-             - { field: location, containing: [Canada] }
+             - { field: location, containing: [remote] }
              - { field: title, containing: [analyst] }
            exclude:
              - { field: title, containing: [manager] }
