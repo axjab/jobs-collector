@@ -93,9 +93,13 @@ and provider-specific scraping languages.
 
 ```text
 jobs-collector --config <path> [--once] [--full]
+jobs-collector -h | --help
 ```
 
-- `--config` required; `--full` only with `--once`.
+- `--config` required; `--full` only with `--once`; `-h` prints short usage
+  and flags and `--help` prints the embedded man-style long help (including
+  configuration load order, environment overrides, and standalone filter-file
+  syntax); both exit 0.
 - `--once` runs one cycle: for each source in sorted ID order, full pass when
   `--full` or provider `backfill_done == false`; then fast pass for each source;
   then due pending deliveries; then NATS audit cleanup; health success is marked

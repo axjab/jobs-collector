@@ -34,6 +34,10 @@ the daemon binary; state and inbox paths always come from the config file.
 | `just release` | Interactive wizard to publish a GitHub release via `gh` (tag, notes, pre-release, optional binary) |
 | `just clean` | Remove `bin/` |
 
+Run `bin/jobs-collector -h` for short usage or `bin/jobs-collector --help` for
+the embedded man-style long help covering options, config load order,
+environment overrides, and standalone filter-file syntax.
+
 On an interactive terminal, daemon logs render inline as human-readable lines
 with a UTC timestamp, aligned level, message, and sorted context fields;
 `NO_COLOR` disables color styling. Empty or `dumb` `TERM` and renderer failure

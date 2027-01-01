@@ -152,7 +152,9 @@ sudo -u jobs-collector test -d /var/lib/jobs-collector/inbox && echo inbox-ok
 This performs a real network pass against configured sources. Expect exit `0`
 even when individual items or deliveries fail (retried or expired per the
 delivery deadline); only fatal errors return `1`. For a no-network check of the
-binary interface, `jobs-collector` with no arguments must exit `2`.
+binary interface, `jobs-collector` with no arguments must exit `2`; `jobs-collector -h`
+prints short usage and `jobs-collector --help` prints the embedded man-style long help,
+both exiting `0`.
 
 Optional live notification test (sends a real message; not part of `just check`):
 

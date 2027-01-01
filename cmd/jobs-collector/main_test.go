@@ -9,9 +9,9 @@ import (
 )
 
 func TestRunNonTerminalFatalStaysJSON(t *testing.T) {
-	var stderr bytes.Buffer
+	var stdout, stderr bytes.Buffer
 	missing := filepath.Join(t.TempDir(), "missing.json")
-	code := run([]string{"--config", missing}, &stderr)
+	code := run([]string{"--config", missing}, &stdout, &stderr)
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1; stderr=%q", code, stderr.String())
 	}
@@ -36,5 +36,58 @@ func TestRunNonTerminalFatalStaysJSON(t *testing.T) {
 	}
 	if !strings.Contains(rec.Message, "no such file or directory") {
 		t.Fatalf("message = %q, want original filesystem error", rec.Message)
+	}
+}
+
+func TestRunLongHelpPrintsEmbeddedManual(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--help"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"JOBS-COLLECTOR(1)",
+		"CONFIG LOAD ORDER",
+		"5. Discover a default filter file",
+		"JOBS_COLLECTOR_FILTER_FILE",
+		"FILTER FILE",
+		"Do NOT wrap it in filter:",
+		"Example standalone filter.yml:",
+		"filter_file_discovered",
+		"new posting filter detected",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("long help missing %q; output=%s", want, out)
+		}
+	}
+}
+
+func TestRunShortHelpPrintsUsage(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"-h"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%q", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"usage: jobs-collector --config <path>",
+		"-config",
+		"-h\t",
+		"-help\n",
+		"print long manual-style help and exit",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("short help missing %q; output=%s", want, out)
+		}
+	}
+	if strings.Contains(out, "CONFIG LOAD ORDER") {
+		t.Fatalf("short help unexpectedly contains long manual: %s", out)
 	}
 }
