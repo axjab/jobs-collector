@@ -1287,9 +1287,9 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 }
 
 func TestConfigExampleValid(t *testing.T) {
-	cfg, err := config.Load("../../etc/config.example.yaml")
+	cfg, err := config.Load("../../etc/config.yaml")
 	if err != nil {
-		t.Fatalf("etc/config.example.yaml invalid: %v", err)
+		t.Fatalf("etc/config.yaml invalid: %v", err)
 	}
 	if cfg.Paths.StateDir != "/var/lib/jobs-collector" || cfg.Paths.InboxDir != "/var/lib/jobs-collector/inbox" ||
 		cfg.Delivery.Mode != "nats" || cfg.Delivery.NATS.URL != "nats://127.0.0.1:4222" ||

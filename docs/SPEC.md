@@ -942,7 +942,7 @@ caps are 2 MiB search/detail and 64 MiB streaming feed.
 
 ## Deployment
 
-Checked-in `etc/config.example.yaml` targets the generic system paths
+Checked-in `etc/config.yaml` targets the generic system paths
 `paths.state_dir: "/var/lib/jobs-collector"`,
 `paths.inbox_dir: "/var/lib/jobs-collector/inbox"`, `delivery.mode: "nats"`,
 `delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
@@ -950,7 +950,7 @@ Checked-in `etc/config.example.yaml` targets the generic system paths
 `https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The optional
 `filter` block is commented out so quick-start copies emit all postings; uncommenting it
 enables the Posting filter rules above. A generic standalone mapping example lives at
-`etc/filter.example.yaml`. The default delivery
+`etc/filter.yaml`. The default delivery
 mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
 Future systemd deploy artifact name is `jobs-collector.service`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.

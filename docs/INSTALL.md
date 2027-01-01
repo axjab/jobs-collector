@@ -67,7 +67,7 @@ sudo install -m 0755 -o root -g root bin/jobs-collector /usr/local/bin/jobs-coll
 ## 5. Configure
 
 ```sh
-sudo cp etc/config.example.yaml /etc/jobs-collector/config.yaml
+sudo cp etc/config.yaml /etc/jobs-collector/config.yaml
 sudo chown root:jobs-collector /etc/jobs-collector/config.yaml
 sudo chmod 0640 /etc/jobs-collector/config.yaml
 sudoedit /etc/jobs-collector/config.yaml
@@ -96,15 +96,15 @@ Decisions to make in the config:
   `paths.inbox_dir: "/var/lib/jobs-collector/inbox"` for the system install.
 - **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
   and `keywords`/`selected_fields` are adapter options.
-- **Filter:** `etc/config.example.yaml` leaves the optional posting `filter` and
+- **Filter:** `etc/config.yaml` leaves the optional posting `filter` and
   `filter_file` commented out, so every discovered posting emits unless a
   default `filter.yaml` or `filter.yml` sits next to the config file (startup
   discovers it and logs `filter_file_discovered`; if both exist, config load
   fails). Uncomment and edit the inline `filter` mapping, or set `filter_file`
   to a standalone mapping such as `./filter.yaml` or `./filter.yml` (mutually
   exclusive with inline `filter`; relative paths resolve from the daemon working
-  directory). A generic standalone example is at `etc/filter.example.yaml`;
-  install it as `/etc/jobs-collector/filter.yaml` to enable default discovery.
+  directory). A generic standalone example is at `etc/filter.yaml`; install it
+  as `/etc/jobs-collector/filter.yaml` to enable default discovery.
   `filter_file` is re-read at each pass boundary so valid edits take effect
   without restarting and logs `filter_reloaded` (`new posting filter detected
   and loaded`), while bad or missing updates keep the previous filter and log

@@ -48,7 +48,7 @@ notifications:
 # exclusive). A filter_file is hot-reloaded at each pass boundary; relative
 # paths resolve from the daemon working directory. When neither is set, a
 # filter.yaml or filter.yml next to this config file is discovered at startup.
-# A standalone example lives at etc/filter.example.yaml.
+# A standalone example lives at etc/filter.yaml.
 # filter_file: "./filter.yaml"  # or "./filter.yml"
 # filter:
 #   include:
