@@ -114,7 +114,7 @@ func (r *runner) reloadFilter() {
 	}
 	res := r.filter.reloadIfChanged()
 	if res.Reloaded {
-		r.log("info", "filter_reloaded", "posting filter reloaded", nil)
+		r.log("info", "filter_reloaded", "new posting filter detected and loaded", nil)
 		if res.Config.ExplicitlyEmpty() {
 			r.log("warn", "filter_empty", "filter configured without conditions; matching every posting", nil)
 		}

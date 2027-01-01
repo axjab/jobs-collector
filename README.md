@@ -88,8 +88,17 @@ and `exclude` condition lists using `field` plus `containing` for text fields or
 `./filter.yaml` or `./filter.yml`; it is loaded at startup and hot-reloaded at
 each pass boundary (invalid or missing updates keep the previous filter and log
 a warning). Relative paths resolve from the daemon working directory. `filter`
-and `filter_file` are mutually exclusive. Both are commented out in
-`config.example.yaml`; see `docs/SPEC.md` Posting filter.
+and `filter_file` are mutually exclusive.
+
+When neither `filter`, `filter_file`, nor a filter environment override is set,
+startup looks next to the main config file for `filter.yaml` and then
+`filter.yml`. If found, that default file is discovered and hot-reloaded like an
+explicit `filter_file`, and startup logs `filter_file_discovered` with the path;
+if both exist, config load fails rather than choosing silently. Discovery happens
+only at startup; create/edit the file during a run only if it was already
+discovered or explicitly configured. `filter: {}` is an explicit empty filter
+and disables default discovery while matching all postings. Both example keys
+are commented out in `config.example.yaml`; see `docs/SPEC.md` Posting filter.
 
 Every leaf config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become

@@ -136,6 +136,155 @@ func TestLoadFilterFileRejects(t *testing.T) {
 	}
 }
 
+func TestLoadDefaultFilterFileDiscovery(t *testing.T) {
+	def := "include:\n  - { field: title, containing: [analyst] }\n"
+	cases := []struct {
+		name     string
+		fileName string
+	}{
+		{name: "yaml", fileName: "filter.yaml"},
+		{name: "yml", fileName: "filter.yml"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			configPath := writeTemp(t, validConfig)
+			filterPath := filepath.Join(filepath.Dir(configPath), tc.fileName)
+			if err := os.WriteFile(filterPath, []byte(def), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(configPath)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if !cfg.FilterFileDiscovered() {
+				t.Fatalf("FilterFileDiscovered = false, want true")
+			}
+			if cfg.FilterFile != filterPath {
+				t.Fatalf("FilterFile = %q, want %q", cfg.FilterFile, filterPath)
+			}
+			if len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Containing[0] != "analyst" {
+				t.Fatalf("filter = %+v", cfg.Filter)
+			}
+		})
+	}
+
+	t.Run("no default file", func(t *testing.T) {
+		cfg, err := Load(writeTemp(t, validConfig))
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.FilterFileDiscovered() || cfg.FilterFile != "" {
+			t.Fatalf("discovered=%v file=%q, want false and empty", cfg.FilterFileDiscovered(), cfg.FilterFile)
+		}
+	})
+
+	t.Run("both defaults rejected", func(t *testing.T) {
+		configPath := writeTemp(t, validConfig)
+		dir := filepath.Dir(configPath)
+		for _, name := range []string{"filter.yaml", "filter.yml"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(def), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := Load(configPath)
+		if err == nil || !strings.Contains(err.Error(), "both") || !strings.Contains(err.Error(), "filter.yaml") || !strings.Contains(err.Error(), "filter.yml") {
+			t.Fatalf("Load error = %v, want both-defaults error", err)
+		}
+	})
+
+	t.Run("default directory rejected", func(t *testing.T) {
+		configPath := writeTemp(t, validConfig)
+		if err := os.Mkdir(filepath.Join(filepath.Dir(configPath), "filter.yaml"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(configPath)
+		if err == nil || !strings.Contains(err.Error(), "is a directory") {
+			t.Fatalf("Load error = %v, want directory error", err)
+		}
+	})
+
+	t.Run("inline filter suppresses default", func(t *testing.T) {
+		configPath := writeTemp(t, strings.Replace(validConfig, `"sources": [`,
+			`"filter": {"include":[{"field":"title","containing":["inline"]}]},"sources": [`, 1))
+		filterPath := filepath.Join(filepath.Dir(configPath), "filter.yaml")
+		if err := os.WriteFile(filterPath, []byte(def), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(configPath)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.FilterFileDiscovered() || cfg.FilterFile != "" ||
+			len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Containing[0] != "inline" {
+			t.Fatalf("filter = %+v file=%q discovered=%v", cfg.Filter, cfg.FilterFile, cfg.FilterFileDiscovered())
+		}
+	})
+
+	t.Run("explicit filter file suppresses default", func(t *testing.T) {
+		configPath := writeTemp(t, validConfig)
+		if err := os.WriteFile(filepath.Join(filepath.Dir(configPath), "filter.yaml"), []byte(def), 0600); err != nil {
+			t.Fatal(err)
+		}
+		explicitPath := writeFilterDef(t, "filters.yaml", "include:\n  - { field: title, containing: [explicit] }\n")
+		if err := os.WriteFile(configPath, []byte(configWithFilterFile(explicitPath)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(configPath)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.FilterFileDiscovered() || cfg.FilterFile != explicitPath ||
+			len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Containing[0] != "explicit" {
+			t.Fatalf("filter = %+v file=%q discovered=%v", cfg.Filter, cfg.FilterFile, cfg.FilterFileDiscovered())
+		}
+	})
+
+	t.Run("invalid default errors naming path", func(t *testing.T) {
+		configPath := writeTemp(t, validConfig)
+		filterPath := filepath.Join(filepath.Dir(configPath), "filter.yaml")
+		if err := os.WriteFile(filterPath, []byte("include:\n  - { field: title, containing: [\"\"] }\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(configPath)
+		if err == nil || !strings.Contains(err.Error(), "filter_file") {
+			t.Fatalf("Load error = %v, want filter_file error", err)
+		}
+	})
+}
+
+func TestLoadDefaultFilterFileEnvSuppressesDiscovery(t *testing.T) {
+	def := "include:\n  - { field: title, containing: [analyst] }\n"
+	configPath := writeTemp(t, validConfig)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(configPath), "filter.yaml"), []byte(def), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("inline env", func(t *testing.T) {
+		t.Setenv("JOBS_COLLECTOR_FILTER", `{"exclude":[{"field":"title","containing":["manager"]}]}`)
+		cfg, err := Load(configPath)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.FilterFileDiscovered() || cfg.FilterFile != "" ||
+			len(cfg.Filter.Exclude) != 1 || cfg.Filter.Exclude[0].Containing[0] != "manager" {
+			t.Fatalf("filter = %+v file=%q discovered=%v", cfg.Filter, cfg.FilterFile, cfg.FilterFileDiscovered())
+		}
+	})
+
+	t.Run("file env", func(t *testing.T) {
+		envPath := writeFilterDef(t, "filters.yaml", "include:\n  - { field: title, containing: [env] }\n")
+		t.Setenv("JOBS_COLLECTOR_FILTER_FILE", envPath)
+		cfg, err := Load(configPath)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.FilterFileDiscovered() || cfg.FilterFile != envPath ||
+			len(cfg.Filter.Include) != 1 || cfg.Filter.Include[0].Containing[0] != "env" {
+			t.Fatalf("filter = %+v file=%q discovered=%v", cfg.Filter, cfg.FilterFile, cfg.FilterFileDiscovered())
+		}
+	})
+}
+
 func TestLoadFilterFileEnv(t *testing.T) {
 	def := "include:\n  - { field: title, containing: [analyst] }\n"
 

@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -123,6 +124,9 @@ func TestFilterReloadAtPassBoundary(t *testing.T) {
 	if !strings.Contains(logs.String(), `"event":"filter_reloaded"`) {
 		t.Fatalf("missing filter_reloaded log: %s", logs)
 	}
+	if !strings.Contains(logs.String(), "new posting filter detected and loaded") {
+		t.Fatalf("missing detected message in reload log: %s", logs)
+	}
 	if strings.Contains(logs.String(), "analyst") || strings.Contains(logs.String(), "engineer") {
 		t.Fatalf("logs leaked filter tokens: %s", logs)
 	}
@@ -209,6 +213,74 @@ func TestFilterReloadFailureKeepsPreviousMatcher(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `"event":"filter_reloaded"`) {
 		t.Fatalf("missing filter_reloaded after recovery: %s", logs)
+	}
+}
+
+func TestDefaultFilterFileDiscoveredLog(t *testing.T) {
+	clock := newFakeClock()
+	root := t.TempDir()
+	raw, err := json.Marshal(map[string]any{
+		"paths": map[string]any{"state_dir": root + "/state", "inbox_dir": root + "/inbox"},
+		"polling": map[string]any{
+			"fast_interval_seconds": 45,
+			"full_interval_seconds": 3600,
+			"backfill_emit":         true,
+		},
+		"http": map[string]any{
+			"user_agent":              "Test/1.0",
+			"request_timeout_seconds": 5,
+			"max_retries":             0,
+			"detail_min_interval_ms":  0,
+		},
+		"notifications": map[string]any{"channels": []any{}},
+		"sources":       []map[string]any{{"id": "alpha", "type": "fake", "options": map[string]any{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configPath := filepath.Join(root, "config.json")
+	if err := os.WriteFile(configPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	filterPath := filepath.Join(root, "filter.yaml")
+	if err := os.WriteFile(filterPath, []byte("include:\n  - { field: title, containing: [analyst] }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		t.Fatalf("Load default filter config: %v", err)
+	}
+	if !cfg.FilterFileDiscovered() || cfg.FilterFile != filterPath {
+		t.Fatalf("discovered=%v path=%q, want %v and %q", cfg.FilterFileDiscovered(), cfg.FilterFile, true, filterPath)
+	}
+	provider := &fakeProvider{items: []source.Item{
+		{ExternalID: "1", URL: "https://example.test/job/1", Title: "Senior Analyst"},
+		{ExternalID: "2", URL: "https://example.test/job/2", Title: "Engineer"},
+	}}
+	providers := map[string]source.Provider{"alpha": provider}
+	seedState(t, cfg, nil)
+	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "alpha:1" {
+		t.Fatalf("events = %v, want [alpha:1]", eventIDs)
+	}
+	found := false
+	for _, l := range parseLogs(t, logs) {
+		if l["event"] == "filter_file_discovered" {
+			found = true
+			if l["level"] != "info" {
+				t.Fatalf("filter_file_discovered level = %v, want info", l["level"])
+			}
+			if l["path"] != filterPath {
+				t.Fatalf("filter_file_discovered path = %v, want %q", l["path"], filterPath)
+			}
+			message, _ := l["message"].(string)
+			if !strings.Contains(message, "new posting filter detected") {
+				t.Fatalf("filter_file_discovered message = %v, want detected mention", l["message"])
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing filter_file_discovered log: %s", logs)
 	}
 }
 

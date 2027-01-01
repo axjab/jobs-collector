@@ -97,14 +97,17 @@ Decisions to make in the config:
 - **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
   and `keywords`/`selected_fields` are adapter options.
 - **Filter:** `config.example.yaml` leaves the optional posting `filter` and
-  `filter_file` commented out, so every discovered posting emits. Uncomment and
-  edit the inline `filter` mapping, or set `filter_file` to a standalone mapping
-  such as `./filter.yaml` or `./filter.yml` (mutually exclusive with inline
-  `filter`; relative paths resolve from the daemon working directory).
-  `filter_file` is re-read at each pass boundary so valid edits take effect
-  without restarting, while bad or missing updates keep the previous filter and
-  log `filter_reload_failed`. Non-matching and excluded postings are recorded
-  filtered and never notified. See `docs/SPEC.md` Posting filter.
+  `filter_file` commented out, so every discovered posting emits unless a
+  default `filter.yaml` or `filter.yml` sits next to the config file (startup
+  discovers it and logs `filter_file_discovered`; if both exist, config load
+  fails). Uncomment and edit the inline `filter` mapping, or set `filter_file`
+  to a standalone mapping such as `./filter.yaml` or `./filter.yml` (mutually
+  exclusive with inline `filter`; relative paths resolve from the daemon working
+  directory). `filter_file` is re-read at each pass boundary so valid edits take
+  effect without restarting and logs `filter_reloaded` (`new posting filter
+  detected and loaded`), while bad or missing updates keep the previous filter
+  and log `filter_reload_failed`. Non-matching and excluded postings are
+  recorded filtered and never notified. See `docs/SPEC.md` Posting filter.
 - **Notifications:** the example sends to the public ntfy topic
   `https://ntfy.sh/jobs-alert`. Change it to a private topic you control, or set
   `notifications.channels: []` to disable them. Notifications are best-effort

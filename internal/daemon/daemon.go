@@ -132,6 +132,9 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 	r.startNotifications()
 	defer r.stopNotifications()
 	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
+	if cfg.FilterFileDiscovered() {
+		r.log("info", "filter_file_discovered", "new posting filter detected at default location", map[string]any{"path": cfg.FilterFile})
+	}
 	if initialFilter.ExplicitlyEmpty() {
 		r.log("warn", "filter_empty", "filter configured without conditions; matching every posting", nil)
 	}
