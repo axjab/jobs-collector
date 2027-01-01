@@ -12,7 +12,7 @@ Contracts are authoritative in `docs/SPEC.md`; installation steps are in
 
 ## Architecture
 
-[![Animated preview of the jobs-collector architecture](docs/architecture.gif)](docs/daemon-architecture.html)
+[![Animated preview of the jobs-collector data flow](docs/architecture.gif)](docs/daemon-architecture.html)
 
 **[View the standalone HTML/SVG diagram](docs/daemon-architecture.html)** — open `docs/daemon-architecture.html` locally in a browser for the original SVG animations and the pause/play control.
 
