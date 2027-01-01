@@ -32,13 +32,10 @@ func canInteract(stdin io.Reader, output io.Writer) bool {
 	return true
 }
 
-func promptRunChoice(summary string, input io.Reader, output io.Writer) (string, error) {
+func promptRunChoice(input io.Reader, output io.Writer) (string, error) {
 	choice := defaultRunChoice
 	form := huh.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("jobs-collector").
-				Description(summary),
 			huh.NewSelect[string]().
 				Title("Run jobs-collector with this configuration?").
 				Value(&choice).

@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -114,7 +113,7 @@ func validateConfig(resolved configPathResolution, stdout, stderr io.Writer) int
 		fmt.Fprintf(stderr, "jobs-collector: %v\n", err)
 		return 1
 	}
-	fmt.Fprint(stdout, formatConfigSummary(resolved, cfg))
+	writeConfigSummary(stdout, resolved, cfg)
 	return 0
 }
 
@@ -156,7 +155,8 @@ func runInteractive(stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "jobs-collector: %v\n", err)
 		return 1
 	}
-	choice, err := promptRunChoice(formatConfigSummary(resolved, cfg), os.Stdin, stderr)
+	writeConfigSummary(stderr, resolved, cfg)
+	choice, err := promptRunChoice(os.Stdin, stderr)
 	if err != nil {
 		if errors.Is(err, errPromptAborted) {
 			return 130
@@ -176,14 +176,6 @@ func runInteractive(stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "jobs-collector: unknown choice %q\n", choice)
 		return 1
 	}
-}
-
-func formatConfigSummary(resolved configPathResolution, cfg config.Config) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Config: %s (%s)\n", resolved.Path, resolved.Source)
-	fmt.Fprintf(&b, "Filter: %s\n", describeFilter(cfg))
-	b.WriteString("Status: valid\n")
-	return b.String()
 }
 
 func describeFilter(cfg config.Config) string {

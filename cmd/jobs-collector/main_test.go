@@ -169,6 +169,13 @@ func TestRunValidatePrintsPathsAndFilter(t *testing.T) {
 			t.Fatalf("validate output missing %q: %s", want, out)
 		}
 	}
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("non-terminal validate output contains ANSI escapes: %q", out)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("validate output has %d lines, want 3: %q", len(lines), out)
+	}
 }
 
 func TestRunValidateInvalidConfig(t *testing.T) {
