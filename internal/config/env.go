@@ -25,6 +25,9 @@ type envValue struct {
 // decoded config. Defaults and validation run afterwards, so environment values
 // obey the same rules as values from the config file.
 func applyEnvOverrides(cfg *Config) error {
+	if err := applyFilterEnvOverrides(cfg); err != nil {
+		return err
+	}
 	return applyEnvOverridesStruct(reflect.ValueOf(cfg).Elem(), envPrefix)
 }
 
@@ -37,10 +40,7 @@ func applyEnvOverridesStruct(value reflect.Value, prefix string) error {
 			continue
 		}
 		name := prefix + strings.ToUpper(key)
-		if prefix == envPrefix && key == "filter" {
-			if err := applyFilterEnvOverride(value.Field(i), name); err != nil {
-				return err
-			}
+		if prefix == envPrefix && (key == "filter" || key == "filter_file") {
 			continue
 		}
 		if field.Type.Kind() == reflect.Struct {
@@ -63,19 +63,34 @@ func applyEnvOverridesStruct(value reflect.Value, prefix string) error {
 	return nil
 }
 
-func applyFilterEnvOverride(field reflect.Value, name string) error {
-	val, err := lookupEnvValue(name)
-	if err != nil {
-		return err
+func applyFilterEnvOverrides(cfg *Config) error {
+	raw, hasRaw := os.LookupEnv("JOBS_COLLECTOR_FILTER")
+	path, hasPath := os.LookupEnv("JOBS_COLLECTOR_FILTER_FILE")
+	if hasRaw && hasPath {
+		return fmt.Errorf("config: JOBS_COLLECTOR_FILTER and JOBS_COLLECTOR_FILTER_FILE are mutually exclusive")
 	}
-	if val == nil {
+	if hasPath {
+		if path == "" {
+			return fmt.Errorf("config: JOBS_COLLECTOR_FILTER_FILE must be a non-empty file path")
+		}
+		loaded, err := LoadFilterFile(path)
+		if err != nil {
+			return fmt.Errorf("config: JOBS_COLLECTOR_FILTER_FILE: %w", err)
+		}
+		cfg.Filter = loaded
+		cfg.FilterFile = path
+		cfg.filterFileLoaded = true
 		return nil
 	}
-	var f FilterConfig
-	if err := decodeStrictYAML([]byte(val.raw), &f); err != nil {
-		return fmt.Errorf("config: %s must be a YAML filter mapping: %w", val.name, err)
+	if hasRaw {
+		var f FilterConfig
+		if err := decodeStrictYAML([]byte(raw), &f); err != nil {
+			return fmt.Errorf("config: JOBS_COLLECTOR_FILTER must be a YAML filter mapping: %w", err)
+		}
+		cfg.Filter = f
+		cfg.FilterFile = ""
+		cfg.filterFileLoaded = false
 	}
-	field.Set(reflect.ValueOf(f))
 	return nil
 }
 

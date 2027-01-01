@@ -65,7 +65,8 @@ explicit and never part of `just check`.
 - `internal/notify/` — channel-neutral notifications, ntfy HTTP sender, message
   formatting, and bounded best-effort dispatcher.
 - `internal/daemon/` — orchestration: per-provider full/fast passes, backfill,
-  canonical posting filter evaluation, final event emission, bounded delivery
+  canonical posting filter evaluation, startup default filter-file discovery,
+  pass-boundary filter-file hot reload, final event emission, bounded delivery
   outbox, retention cleanup, optional notifications, and optional `/health`
   endpoint.
 - `internal/termui/` — inline terminal log presenter (human-readable TTY

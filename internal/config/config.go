@@ -119,14 +119,24 @@ type HealthConfig struct {
 // Config is the daemon configuration loaded from strict YAML or JSON. Unknown
 // fields are rejected.
 type Config struct {
-	Paths         PathsConfig         `json:"paths"`
-	Polling       PollingConfig       `json:"polling"`
-	HTTP          HTTPConfig          `json:"http"`
-	Delivery      DeliveryConfig      `json:"delivery"`
-	Notifications NotificationsConfig `json:"notifications"`
-	Health        HealthConfig        `json:"health"`
-	Filter        FilterConfig        `json:"filter"`
-	Sources       []SourceConfig      `json:"sources"`
+	Paths                PathsConfig         `json:"paths"`
+	Polling              PollingConfig       `json:"polling"`
+	HTTP                 HTTPConfig          `json:"http"`
+	Delivery             DeliveryConfig      `json:"delivery"`
+	Notifications        NotificationsConfig `json:"notifications"`
+	Health               HealthConfig        `json:"health"`
+	Filter               FilterConfig        `json:"filter"`
+	FilterFile           string              `json:"filter_file"`
+	Sources              []SourceConfig      `json:"sources"`
+	filterFileLoaded     bool
+	filterFileDiscovered bool
+	configDir            string
+}
+
+// FilterFileDiscovered reports whether FilterFile was found automatically at
+// the config directory's default filter.yaml/filter.yml location.
+func (cfg Config) FilterFileDiscovered() bool {
+	return cfg.filterFileDiscovered
 }
 
 // Load reads a strict YAML or JSON config file, applies JOBS_COLLECTOR_*
@@ -156,14 +166,89 @@ func Load(path string) (Config, error) {
 	if decodeErr != nil {
 		return cfg, fmt.Errorf("config: %w", decodeErr)
 	}
+	cfg.configDir = filepath.Dir(path)
 	if err := applyEnvOverrides(&cfg); err != nil {
 		return cfg, err
 	}
 	cfg.applyDefaults()
+	if err := cfg.discoverFilterFile(); err != nil {
+		return cfg, err
+	}
+	if err := cfg.hydrateFilterFile(); err != nil {
+		return cfg, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// discoverFilterFile looks for a default standalone filter next to the main
+// config when no filter setting was supplied. It only runs at startup; later
+// pickup of edits depends on the discovered path being hot-reloaded.
+func (cfg *Config) discoverFilterFile() error {
+	if cfg.FilterFile != "" || cfg.Filter.configured() || cfg.filterFileLoaded || cfg.configDir == "" {
+		return nil
+	}
+	yamlPath := filepath.Join(cfg.configDir, "filter.yaml")
+	ymlPath := filepath.Join(cfg.configDir, "filter.yml")
+	yamlFound, err := defaultFilterFileExists(yamlPath)
+	if err != nil {
+		return err
+	}
+	ymlFound, err := defaultFilterFileExists(ymlPath)
+	if err != nil {
+		return err
+	}
+	switch {
+	case yamlFound && ymlFound:
+		return fmt.Errorf("config: both %s and %s exist in the config directory; remove one or set filter_file explicitly", yamlPath, ymlPath)
+	case yamlFound:
+		cfg.FilterFile = yamlPath
+		cfg.filterFileDiscovered = true
+	case ymlFound:
+		cfg.FilterFile = ymlPath
+		cfg.filterFileDiscovered = true
+	}
+	return nil
+}
+
+func defaultFilterFileExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("config: discover default filter file %q: %w", path, err)
+	}
+	if info.IsDir() {
+		return false, fmt.Errorf("config: default filter file %q is a directory", path)
+	}
+	return true, nil
+}
+
+// hydrateFilterFile loads a configured standalone filter file once so startup
+// validates the same schema and conditions as an inline filter block.
+func (cfg *Config) hydrateFilterFile() error {
+	if cfg.FilterFile == "" {
+		return nil
+	}
+	if strings.TrimSpace(cfg.FilterFile) == "" {
+		return errors.New("config: filter_file must be a non-empty path")
+	}
+	if cfg.filterFileLoaded {
+		return nil
+	}
+	if cfg.Filter.configured() {
+		return errors.New("config: filter and filter_file are mutually exclusive")
+	}
+	loaded, err := LoadFilterFile(cfg.FilterFile)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	cfg.Filter = loaded
+	cfg.filterFileLoaded = true
+	return nil
 }
 
 func decodeStrictJSON(r io.Reader, out any) error {
@@ -322,6 +407,12 @@ func (cfg Config) Validate() error {
 		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 			return errors.New("config: health.addr must be a TCP host:port address")
 		}
+	}
+	if cfg.FilterFile != "" && strings.TrimSpace(cfg.FilterFile) == "" {
+		return errors.New("config: filter_file must be a non-empty path")
+	}
+	if cfg.FilterFile != "" && !cfg.filterFileLoaded && cfg.Filter.configured() {
+		return errors.New("config: filter and filter_file are mutually exclusive")
 	}
 	if err := cfg.Filter.validate(); err != nil {
 		return err

@@ -96,11 +96,18 @@ Decisions to make in the config:
   `paths.inbox_dir: "/var/lib/jobs-collector/inbox"` for the system install.
 - **Sources:** remove or keep the example `rbc` slices. `base_url`, slice names,
   and `keywords`/`selected_fields` are adapter options.
-- **Filter:** `config.example.yaml` leaves the optional posting `filter`
-  commented out, so every discovered posting emits. Uncomment/edit
-  `filter.include` and `filter.exclude` to restrict emitted events; non-matching
-  and excluded postings are recorded filtered and never notified. See
-  `docs/SPEC.md` Posting filter.
+- **Filter:** `config.example.yaml` leaves the optional posting `filter` and
+  `filter_file` commented out, so every discovered posting emits unless a
+  default `filter.yaml` or `filter.yml` sits next to the config file (startup
+  discovers it and logs `filter_file_discovered`; if both exist, config load
+  fails). Uncomment and edit the inline `filter` mapping, or set `filter_file`
+  to a standalone mapping such as `./filter.yaml` or `./filter.yml` (mutually
+  exclusive with inline `filter`; relative paths resolve from the daemon working
+  directory). `filter_file` is re-read at each pass boundary so valid edits take
+  effect without restarting and logs `filter_reloaded` (`new posting filter
+  detected and loaded`), while bad or missing updates keep the previous filter
+  and log `filter_reload_failed`. Non-matching and excluded postings are
+  recorded filtered and never notified. See `docs/SPEC.md` Posting filter.
 - **Notifications:** the example sends to the public ntfy topic
   `https://ntfy.sh/jobs-alert`. Change it to a private topic you control, or set
   `notifications.channels: []` to disable them. Notifications are best-effort
@@ -116,12 +123,14 @@ Decisions to make in the config:
   validates the config before creating or touching state/inbox paths, so a bad
   config has no side effects.
 
-Secrets and overrides: any leaf key except `filter` can be set via
+Secrets and overrides: any leaf key except `filter`/`filter_file` can be set via
 `JOBS_COLLECTOR_<UPPER_PATH>` where `<UPPER_PATH>` is the dotted config path
 upper-cased with underscores (e.g. `JOBS_COLLECTOR_DELIVERY_NATS_URL`,
-`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS` as a JSON array). Override the whole
-`filter` mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML)
-or `JOBS_COLLECTOR_FILTER_FILE`; nested filter variables are not supported. To
+`JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS` as a JSON array). Override the inline
+`filter` mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML),
+or set `JOBS_COLLECTOR_FILTER_FILE` to the hot-reloaded filter file path; these
+two are mutually exclusive and either overrides the config file's
+`filter`/`filter_file`. Nested filter variables are not supported. To
 keep secrets out of the environment, set the `_FILE` companion (e.g.
 `JOBS_COLLECTOR_DELIVERY_NATS_URL_FILE`,
 `JOBS_COLLECTOR_NOTIFICATIONS_CHANNELS_FILE`) pointing to a file readable by the

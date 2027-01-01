@@ -81,18 +81,34 @@ for one hour (`notifications.anomaly_cooldown_seconds`), and the recurring
 `count_mismatch` warning is notification-silent unless
 `notifications.count_mismatch` is set to `true`.
 
-Optional posting filtering is configured under `filter` with `include` and
-`exclude` condition lists using `field` plus `containing` for text fields or
-`one_of` for `work_mode`; exclusions win over includes. It is commented out in
-`config.example.yaml`; see `docs/SPEC.md` Posting filter.
+Optional posting filtering is configured under inline `filter` with `include`
+and `exclude` condition lists using `field` plus `containing` for text fields or
+`one_of` for `work_mode`; exclusions win over includes. Alternatively set
+`filter_file` to a standalone file containing the same mapping, for example
+`./filter.yaml` or `./filter.yml`; it is loaded at startup and hot-reloaded at
+each pass boundary (invalid or missing updates keep the previous filter and log
+a warning). Relative paths resolve from the daemon working directory. `filter`
+and `filter_file` are mutually exclusive.
+
+When neither `filter`, `filter_file`, nor a filter environment override is set,
+startup looks next to the main config file for `filter.yaml` and then
+`filter.yml`. If found, that default file is discovered and hot-reloaded like an
+explicit `filter_file`, and startup logs `filter_file_discovered` with the path;
+if both exist, config load fails rather than choosing silently. Discovery happens
+only at startup; create/edit the file during a run only if it was already
+discovered or explicitly configured. `filter: {}` is an explicit empty filter
+and disables default discovery while matching all postings. Both example keys
+are commented out in `config.example.yaml`; see `docs/SPEC.md` Posting filter.
 
 Every leaf config key can be overridden with an environment variable named
 `JOBS_COLLECTOR_` plus the upper-cased dotted JSON path (dots become
 underscores): `paths.state_dir` → `JOBS_COLLECTOR_PATHS_STATE_DIR`,
 `delivery.nats.url` → `JOBS_COLLECTOR_DELIVERY_NATS_URL`, `health.addr` →
-`JOBS_COLLECTOR_HEALTH_ADDR`. `filter` is the sole exception: override the whole
-mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML), or
-`JOBS_COLLECTOR_FILTER_FILE`; nested variables such as
+`JOBS_COLLECTOR_HEALTH_ADDR`. `filter` is the sole exception: override the
+inline mapping with `JOBS_COLLECTOR_FILTER` holding YAML (JSON is valid YAML), or
+set `JOBS_COLLECTOR_FILTER_FILE` to the path of a hot-reloaded filter file;
+these two are mutually exclusive and either overrides the config file's
+`filter`/`filter_file`. Nested variables such as
 `JOBS_COLLECTOR_FILTER_INCLUDE` are not supported. Environment values take
 precedence over the config file and are validated on load; an empty value
 disables `health.addr`. List fields (`delivery.hook.cmd`,
@@ -111,7 +127,9 @@ value with trailing CR/LF removed. Setting both `VAR` and `VAR_FILE` is an
 error, an empty `_FILE` path is rejected, and unreadable files fail config load
 naming the `_FILE` variable. `JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE` directly
 overrides `delivery.nats.creds_file`; its file-backed companion is
-`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE_FILE`.
+`JOBS_COLLECTOR_DELIVERY_NATS_CREDS_FILE_FILE`. `JOBS_COLLECTOR_FILTER_FILE` is
+the exception to the companion convention: it names the reloaded filter file
+itself, not the content of `JOBS_COLLECTOR_FILTER`.
 `just notify-test <config>` also loads through `config.Load`, so environment
 overrides apply when testing with a config file.
 

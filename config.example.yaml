@@ -43,7 +43,11 @@ notifications:
       url: "https://ntfy.sh/jobs-alert"
       timeout_seconds: 10
 
-# Optional posting filter: uncomment and edit to restrict emitted events.
+# Optional posting filter: use inline `filter` or `filter_file` (mutually
+# exclusive). A filter_file is hot-reloaded at each pass boundary; relative
+# paths resolve from the daemon working directory. When neither is set, a
+# filter.yaml or filter.yml next to this config file is discovered at startup.
+# filter_file: "./filter.yaml"  # or "./filter.yml"
 # filter:
 #   include:
 #     - { field: location, containing: [ottawa, gatineau] }

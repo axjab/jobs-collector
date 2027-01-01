@@ -3,6 +3,8 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"jobscollector/internal/event"
@@ -54,6 +56,34 @@ func (f *FilterConfig) UnmarshalJSON(data []byte) error {
 // include or exclude conditions. An omitted filter returns false.
 func (f FilterConfig) ExplicitlyEmpty() bool {
 	return f.explicit && len(f.Include) == 0 && len(f.Exclude) == 0
+}
+
+func (f FilterConfig) configured() bool {
+	return f.explicit || len(f.Include) > 0 || len(f.Exclude) > 0
+}
+
+// LoadFilterFile reads and strictly validates a standalone filter mapping.
+// Files ending in .json decode as strict JSON; all other paths decode as strict
+// YAML (which also accepts JSON). The schema and validation are identical to
+// the inline filter block.
+func LoadFilterFile(path string) (FilterConfig, error) {
+	var cfg FilterConfig
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, fmt.Errorf("filter_file: %w", err)
+	}
+	if filepath.Ext(path) == ".json" {
+		err = decodeStrictJSON(bytes.NewReader(data), &cfg)
+	} else {
+		err = decodeStrictYAML(data, &cfg)
+	}
+	if err != nil {
+		return cfg, fmt.Errorf("filter_file: %w", err)
+	}
+	if err := cfg.validate(); err != nil {
+		return cfg, fmt.Errorf("filter_file: %w", err)
+	}
+	return cfg, nil
 }
 
 func (f FilterConfig) validate() error {
@@ -112,7 +142,7 @@ func validateFilterCondition(c FilterCondition, path string) error {
 			switch mode {
 			case event.WorkModeOnsite, event.WorkModeHybrid, event.WorkModeRemote:
 			default:
-				return fmt.Errorf("%s.one_of[%d] %q is not a supported work_mode", path, j, mode)
+				return fmt.Errorf("%s.one_of[%d] is not a supported work_mode", path, j)
 			}
 		}
 	default:
