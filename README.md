@@ -18,6 +18,29 @@ Contracts are authoritative in `docs/SPEC.md`; installation steps are in
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data-flow overview and boundaries.
 
+## Delivery modes
+
+Only one sink is active per run. The two modes differ in where events end up and
+what counts as delivery:
+
+| Behaviour | Local spool (`delivery.mode: "spool"`) | NATS (`delivery.mode: "nats"`) |
+| --- | --- | --- |
+| Event file | Written atomically to `paths.inbox_dir`; never auto-deleted | Written as an audit copy; cleaned after the retention window |
+| External delivery | Optional `delivery.hook.cmd` (disabled when empty) | Publishes to JetStream on `<delivery.nats.subject_prefix>.<source>` |
+| Delivery acknowledgement | Hook exit status | JetStream publisher acknowledgement |
+| Event retention | Permanent by default | `delivery.event_retention_seconds` (default 7 days) for terminal files |
+| Retry management | Durable outbox with bounded backoff until `delivery.max_age_seconds` (default 24h) | Same outbox and deadline |
+
+In spool mode with `delivery.hook.cmd: []`, writing the event file is the
+successful delivery (`event_spooled`); the file remains in the inbox for any
+independent consumer to read.
+
+In both modes delivery tracking ends at the configured sink. The daemon never
+receives downstream consumer acknowledgements: `delivered` means the spool was
+written, the hook exited successfully, or JetStream acknowledged the publish —
+not that downstream processing completed. This boundary is part of the design
+contract.
+
 ## Commands
 
 Run `just` or `just help` for the list. Recipes delegate to the Go toolchain and
