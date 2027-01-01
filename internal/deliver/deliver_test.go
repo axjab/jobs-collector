@@ -12,7 +12,7 @@ import (
 )
 
 func TestWriteAtomic(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "inbox")
+	dir := filepath.Join(t.TempDir(), "spool")
 	data := []byte(`{"event_id":"x"}` + "\n")
 	absPath, sum, err := WriteAtomic(dir, "event.json", data)
 	if err != nil {

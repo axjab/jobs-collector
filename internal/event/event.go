@@ -16,7 +16,7 @@ const (
 	WorkModeRemote = "remote"
 )
 
-// Event is the exact JSON contract delivered to the spool inbox and NATS.
+// Event is the exact JSON contract delivered to the spool directory and NATS.
 type Event struct {
 	EventID    string  `json:"event_id"`
 	DetectedAt string  `json:"detected_at"`

@@ -20,11 +20,14 @@ const (
 	StatusFailed    = "failed"
 	StatusFiltered  = "filtered"
 
-	SinkHook = "hook"
-	SinkNATS = "nats"
+	// SinkSpool is the local-spool sink (file write, with optional hook).
+	SinkSpool = "spool"
+	SinkNATS  = "nats"
 )
 
-// State is the version 3 persistent state file.
+const legacySinkHook = "hook"
+
+// State is the version 4 persistent state file.
 type State struct {
 	Version         int                        `json:"version"`
 	Seen            map[string]SeenEntry       `json:"seen"`
@@ -32,7 +35,9 @@ type State struct {
 	Meta            Meta                       `json:"meta"`
 }
 
-// SeenEntry records a posting identity seen at least once.
+// SeenEntry records a posting identity seen at least once. DeliveryStatus is
+// sink acceptance status; baseline entries use "delivered" as a settled/no-event
+// sentinel.
 type SeenEntry struct {
 	FirstSeenAt    string `json:"first_seen_at"`
 	DetectedAt     string `json:"detected_at"`
@@ -43,8 +48,9 @@ type SeenEntry struct {
 	LastSeenAt     string `json:"last_seen_at"`
 }
 
-// PendingDelivery records an event waiting for delivery acknowledgement from
-// the hook process or NATS JetStream publisher acknowledgement.
+// PendingDelivery is an outbox entry waiting for sink acceptance: a local
+// spool write (with optional hook) or a NATS JetStream publisher
+// acknowledgement. It does not track downstream consumer processing.
 type PendingDelivery struct {
 	PostingID string `json:"posting_id"`
 	Path      string `json:"path"`
@@ -78,7 +84,7 @@ type Store struct {
 
 func freshState() *State {
 	return &State{
-		Version:         3,
+		Version:         4,
 		Seen:            map[string]SeenEntry{},
 		PendingDelivery: map[string]PendingDelivery{},
 		Meta:            Meta{Providers: map[string]ProviderMeta{}},
@@ -87,10 +93,11 @@ func freshState() *State {
 
 // Open creates stateDir (0750), acquires a non-blocking exclusive flock on
 // {stateDir}/lock, and loads {stateDir}/state.json. A missing state file yields
-// fresh version 3 state; malformed JSON, unsupported versions, unknown fields or
-// malformed posting IDs return an error without modifying the file. Version 2
-// state is migrated in memory: seen/meta are preserved and pending_summon
-// records become pending deliveries with sink "hook".
+// fresh version 4 state; malformed JSON, unsupported versions, unknown fields or
+// malformed posting IDs return an error without modifying the file. Version 3
+// and version 2 state are migrated in memory: seen/meta are preserved, v3
+// pending sink "hook" becomes "spool", and v2 pending_summon records become
+// spool pending deliveries.
 func Open(stateDir string) (*Store, error) {
 	if err := os.MkdirAll(stateDir, 0750); err != nil {
 		return nil, fmt.Errorf("state: create state_dir: %w", err)
@@ -132,12 +139,19 @@ func Open(stateDir string) (*Store, error) {
 
 	var st *State
 	switch head.Version {
+	case 4:
+		st = &State{}
+		if err := decodeStrict(data, st); err != nil {
+			release()
+			return nil, err
+		}
 	case 3:
 		st = &State{}
 		if err := decodeStrict(data, st); err != nil {
 			release()
 			return nil, err
 		}
+		migrateV3(st)
 	case 2:
 		var old stateV2
 		if err := decodeStrict(data, &old); err != nil {
@@ -175,6 +189,16 @@ type seenV2 struct {
 	LastSeenAt  string `json:"last_seen_at"`
 }
 
+func migrateV3(st *State) {
+	st.Version = 4
+	for eventID, p := range st.PendingDelivery {
+		if p.Sink == legacySinkHook {
+			p.Sink = SinkSpool
+			st.PendingDelivery[eventID] = p
+		}
+	}
+}
+
 type pendingSummonV2 struct {
 	PostingID string `json:"posting_id"`
 	Path      string `json:"path"`
@@ -191,7 +215,7 @@ func migrateV2(old stateV2) *State {
 			PostingID: p.PostingID,
 			Path:      p.Path,
 			SHA256:    p.SHA256,
-			Sink:      SinkHook,
+			Sink:      SinkSpool,
 			Attempts:  p.Attempts,
 			NextTryAt: p.NextTryAt,
 			Event:     p.Event,
@@ -221,7 +245,7 @@ func migrateV2(old stateV2) *State {
 		}
 	}
 	return &State{
-		Version:         3,
+		Version:         4,
 		Seen:            seen,
 		PendingDelivery: pending,
 		Meta:            old.Meta,
@@ -257,7 +281,7 @@ func normalizeState(st *State) {
 }
 
 func validateState(st *State) error {
-	if st.Version != 3 {
+	if st.Version != 4 {
 		return fmt.Errorf("state: unsupported state version %d", st.Version)
 	}
 	for id, e := range st.Seen {
@@ -275,7 +299,7 @@ func validateState(st *State) error {
 			return fmt.Errorf("state: invalid posting id %q", p.PostingID)
 		}
 		switch p.Sink {
-		case SinkHook, SinkNATS:
+		case SinkSpool, SinkNATS:
 		default:
 			return fmt.Errorf("state: invalid delivery sink %q for %q", p.Sink, eventID)
 		}

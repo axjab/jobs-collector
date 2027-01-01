@@ -103,8 +103,9 @@ func (p *Publisher) EnsureStream(ctx context.Context) error {
 }
 
 // Publish sends payload to subject as a JetStream message with the standard
-// JSON content type and msgID as the deduplication ID, waiting for the stream
-// acknowledgement.
+// JSON content type and msgID for publisher-retry deduplication within the
+// stream's duplicate window, waiting for the PubAck confirming stream storage.
+// It does not confirm downstream consumption.
 func (p *Publisher) Publish(ctx context.Context, subject, msgID string, payload []byte) error {
 	if p == nil {
 		return errors.New("natsdeliver: nil publisher")

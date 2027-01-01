@@ -16,6 +16,22 @@ import (
 	"jobscollector/internal/state"
 )
 
+// normalizePendingPaths constrains every pending delivery to the configured
+// spool directory. Older states may contain paths under a former inbox
+// directory; ensureEventFile reconstructs the payload at the normalized path.
+func normalizePendingPaths(st *state.State, spoolAbs string) bool {
+	changed := false
+	for eventID, p := range st.PendingDelivery {
+		want := filepath.Join(spoolAbs, eventID+".json")
+		if p.Path != want {
+			p.Path = want
+			st.PendingDelivery[eventID] = p
+			changed = true
+		}
+	}
+	return changed
+}
+
 func backoffForAttempts(attempts int) time.Duration {
 	if attempts < 1 {
 		attempts = 1
@@ -111,7 +127,7 @@ func (r *runner) attemptDelivery(ctx context.Context, eventID string) error {
 		return r.failSinkMismatch(eventID, p)
 	}
 	if p.Path == "" {
-		p.Path = filepath.Join(r.inboxAbs, eventID+".json")
+		p.Path = filepath.Join(r.spoolAbs, eventID+".json")
 	}
 	p, err := r.ensureEventFile(p)
 	if err != nil {
@@ -210,7 +226,7 @@ func (r *runner) failSinkMismatch(eventID string, p state.PendingDelivery) error
 
 func (r *runner) deliver(ctx context.Context, eventID string, p state.PendingDelivery) error {
 	switch p.Sink {
-	case state.SinkHook:
+	case state.SinkSpool:
 		if len(r.cfg.Delivery.Hook.Cmd) == 0 {
 			return nil
 		}
@@ -420,7 +436,7 @@ func (r *runner) cleanupAuditFiles() {
 	if retention <= 0 {
 		retention = time.Duration(config.DefaultEventRetentionSeconds) * time.Second
 	}
-	entries, err := os.ReadDir(r.inboxAbs)
+	entries, err := os.ReadDir(r.spoolAbs)
 	if err != nil {
 		r.log("warn", "audit_cleanup_failed", "audit cleanup failed", map[string]any{"error": safeError(err)})
 		return
@@ -457,7 +473,7 @@ func (r *runner) cleanupAuditFiles() {
 		if now.Sub(info.ModTime()) < retention {
 			continue
 		}
-		if err := os.Remove(filepath.Join(r.inboxAbs, entry.Name())); err != nil {
+		if err := os.Remove(filepath.Join(r.spoolAbs, entry.Name())); err != nil {
 			r.log("warn", "audit_cleanup_failed", "audit cleanup failed", map[string]any{
 				"event_id": eventID,
 				"error":    safeError(err),

@@ -12,7 +12,7 @@ func baseConfig(sources ...config.SourceConfig) config.Config {
 	return config.Config{
 		Paths: config.PathsConfig{
 			StateDir: "/tmp/jobs-collector-state",
-			InboxDir: "/tmp/jobs-collector-inbox",
+			SpoolDir: "/tmp/jobs-collector-spool",
 		},
 		Polling: config.PollingConfig{
 			FastIntervalSeconds: 45,

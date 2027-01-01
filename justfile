@@ -10,7 +10,7 @@
 #   clean                         remove build artifacts
 #
 # Settings: CONFIG is a path to a .yaml, .yml, or .json config file; see etc/config.yaml.
-# State and inbox paths live in that config, not in this justfile.
+# State and spool paths live in that config, not in this justfile.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 

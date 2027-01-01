@@ -75,7 +75,7 @@ func TestRunConfigUsesConfiguredNotificationURL(t *testing.T) {
 	dir := t.TempDir()
 	cfg := fmt.Sprintf(`paths:
   state_dir: %q
-  inbox_dir: %q
+  spool_dir: %q
 polling:
   fast_interval_seconds: 45
   full_interval_seconds: 3600
@@ -94,7 +94,7 @@ sources:
   - id: rbc
     type: rbc
     options: {}
-`, filepath.Join(dir, "state"), filepath.Join(dir, "inbox"), srv.URL+"/configured-topic")
+`, filepath.Join(dir, "state"), filepath.Join(dir, "spool"), srv.URL+"/configured-topic")
 	configPath := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(configPath, []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestRunSelectsAllNotificationTypes(t *testing.T) {
 		{"delivery_expired", "delivery_expired", "jobs-collector delivery expired", "rotating_light", "4",
 			[]string{"attempts=19", "error=delivery deadline exceeded", "event_id=06c407b1-248a-4b34-a01d-81f14f465e3f", "sink=nats"}},
 		{"delivery_sink_mismatch", "delivery_sink_mismatch", "jobs-collector delivery sink mismatch", "rotating_light", "4",
-			[]string{"configured_sink=nats", "error=pending delivery sink does not match configured delivery mode", "sink=hook"}},
+			[]string{"configured_sink=nats", "error=pending delivery sink does not match configured delivery mode", "sink=spool"}},
 		{"event_file_missing", "event_file_missing", "jobs-collector event payload unavailable", "rotating_light", "4",
 			[]string{"error=daemon: pending event payload unavailable", "event_id=06c407b1-248a-4b34-a01d-81f14f465e3f", "sink=nats"}},
 	}

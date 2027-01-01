@@ -49,10 +49,11 @@ type SourceConfig struct {
 	Options json.RawMessage `json:"options"`
 }
 
-// PathsConfig selects the writable runtime paths.
+// PathsConfig selects the writable runtime paths: durable state (including
+// the pending-delivery outbox) and the local event spool directory.
 type PathsConfig struct {
 	StateDir string `json:"state_dir"`
-	InboxDir string `json:"inbox_dir"`
+	SpoolDir string `json:"spool_dir"`
 }
 
 // PollingConfig controls source polling cadence.
@@ -70,7 +71,7 @@ type HTTPConfig struct {
 	DetailMinIntervalMS   int    `json:"detail_min_interval_ms"`
 }
 
-// OutboxConfig bounds the delivery outbox.
+// OutboxConfig bounds pending_delivery records and payload bytes in state.json.
 type OutboxConfig struct {
 	MaxEvents int   `json:"max_events"`
 	MaxBytes  int64 `json:"max_bytes"`
@@ -320,8 +321,8 @@ func (cfg Config) Validate() error {
 	if cfg.Paths.StateDir == "" {
 		return errors.New("config: paths.state_dir must be non-empty")
 	}
-	if cfg.Paths.InboxDir == "" {
-		return errors.New("config: paths.inbox_dir must be non-empty")
+	if cfg.Paths.SpoolDir == "" {
+		return errors.New("config: paths.spool_dir must be non-empty")
 	}
 	if cfg.HTTP.UserAgent == "" {
 		return errors.New("config: http.user_agent must be non-empty")

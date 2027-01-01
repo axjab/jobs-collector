@@ -66,7 +66,7 @@ func testConfig(t *testing.T, baseURL string, slices ...testSlice) config.Config
 	return config.Config{
 		Paths: config.PathsConfig{
 			StateDir: filepath.Join(root, "state"),
-			InboxDir: filepath.Join(root, "inbox"),
+			SpoolDir: filepath.Join(root, "spool"),
 		},
 		Polling: config.PollingConfig{
 			FastIntervalSeconds: 45,
@@ -268,9 +268,9 @@ func readStateFile(t *testing.T, cfg config.Config) *state.State {
 	return &st
 }
 
-func inboxFiles(t *testing.T, cfg config.Config) []string {
+func spoolFiles(t *testing.T, cfg config.Config) []string {
 	t.Helper()
-	entries, err := os.ReadDir(cfg.Paths.InboxDir)
+	entries, err := os.ReadDir(cfg.Paths.SpoolDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -279,7 +279,7 @@ func inboxFiles(t *testing.T, cfg config.Config) []string {
 	}
 	out := make([]string, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, filepath.Join(cfg.Paths.InboxDir, e.Name()))
+		out = append(out, filepath.Join(cfg.Paths.SpoolDir, e.Name()))
 	}
 	return out
 }
@@ -476,8 +476,8 @@ func TestBackfillSeedsBaseline(t *testing.T) {
 			t.Errorf("baseline entry %s = %+v", id, e)
 		}
 	}
-	if files := inboxFiles(t, cfg); len(files) != 0 {
-		t.Fatalf("inbox should be empty, got %v", files)
+	if files := spoolFiles(t, cfg); len(files) != 0 {
+		t.Fatalf("spool should be empty, got %v", files)
 	}
 	if calls := readHookCalls(t, hookLog); len(calls) != 0 {
 		t.Fatalf("hook should not run, got %v", calls)
@@ -537,9 +537,9 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		seedState(t, cfg, nil)
 
 		logs := runCycle(t, cfg, true, false, clock)
-		files := inboxFiles(t, cfg)
+		files := spoolFiles(t, cfg)
 		if len(files) != 1 {
-			t.Fatalf("inbox files = %v", files)
+			t.Fatalf("spool files = %v", files)
 		}
 		data, err := os.ReadFile(files[0])
 		if err != nil {
@@ -586,8 +586,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 
 		clock.Advance(time.Second)
 		runCycle(t, cfg, true, false, clock)
-		if got := len(inboxFiles(t, cfg)); got != 1 {
-			t.Fatalf("inbox after rerun = %d", got)
+		if got := len(spoolFiles(t, cfg)); got != 1 {
+			t.Fatalf("spool after rerun = %d", got)
 		}
 		if got := len(readHookCalls(t, hookLog)); got != 1 {
 			t.Fatalf("hook after rerun = %d", got)
@@ -623,8 +623,8 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		)
 		seedState(t, cfg, nil)
 		runCycle(t, cfg, true, false, clock)
-		if got := len(inboxFiles(t, cfg)); got != 1 {
-			t.Fatalf("inbox files = %d, want 1", got)
+		if got := len(spoolFiles(t, cfg)); got != 1 {
+			t.Fatalf("spool files = %d, want 1", got)
 		}
 		if got := len(readHookCalls(t, hookLog)); got != 1 {
 			t.Fatalf("hook calls = %d, want 1", got)
@@ -666,9 +666,9 @@ func TestSitemapDiscoversNew(t *testing.T) {
 	})
 
 	runCycle(t, cfg, true, true, clock)
-	files := inboxFiles(t, cfg)
+	files := spoolFiles(t, cfg)
 	if len(files) != 1 {
-		t.Fatalf("inbox files = %v", files)
+		t.Fatalf("spool files = %v", files)
 	}
 	data, _ := os.ReadFile(files[0])
 	var e event.Event
@@ -695,8 +695,8 @@ func TestSitemapDiscoversNew(t *testing.T) {
 
 	clock.Advance(time.Hour)
 	runCycle(t, cfg, true, true, clock)
-	if got := len(inboxFiles(t, cfg)); got != 1 {
-		t.Fatalf("inbox after rerun = %d", got)
+	if got := len(spoolFiles(t, cfg)); got != 1 {
+		t.Fatalf("spool after rerun = %d", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
 		t.Fatalf("hook after rerun = %d", got)
@@ -759,8 +759,8 @@ func TestCountMismatchAlert(t *testing.T) {
 			}
 		}
 	}
-	if got := len(inboxFiles(t, cfg)); got != 1 {
-		t.Fatalf("unseen req should still emit, inbox=%d", got)
+	if got := len(spoolFiles(t, cfg)); got != 1 {
+		t.Fatalf("unseen req should still emit, spool=%d", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
 		t.Fatalf("hook calls = %d", got)
@@ -811,8 +811,8 @@ func TestSitemapFailureAnomaly(t *testing.T) {
 			t.Errorf("seeded entry %s = %+v", id, e)
 		}
 	}
-	if len(inboxFiles(t, cfg)) != 0 {
-		t.Fatal("inbox should be empty")
+	if len(spoolFiles(t, cfg)) != 0 {
+		t.Fatal("spool should be empty")
 	}
 }
 
@@ -854,8 +854,8 @@ func TestWidgetsPageCap(t *testing.T) {
 	if !hasAlert(readAlertCalls(t, alertLog), "widgets_page_cap") {
 		t.Fatalf("missing alert: %v", readAlertCalls(t, alertLog))
 	}
-	if len(inboxFiles(t, cfg)) != 0 {
-		t.Fatal("inbox should be empty")
+	if len(spoolFiles(t, cfg)) != 0 {
+		t.Fatal("spool should be empty")
 	}
 }
 
@@ -938,8 +938,8 @@ func TestWidgetsRetryAndFailure(t *testing.T) {
 	if !hasAlert(calls, "widgets_failed") || !hasAlert(calls, "widgets_bad_response") {
 		t.Fatalf("alerts = %v", calls)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 1 {
-		t.Fatalf("good slice should emit, inbox=%d", got)
+	if got := len(spoolFiles(t, cfg)); got != 1 {
+		t.Fatalf("good slice should emit, spool=%d", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
 		t.Fatalf("hook calls = %d", got)
@@ -975,9 +975,9 @@ func TestDetailFailureEmitsFinalDegradedEvent(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	runCycle(t, cfg, true, false, clock)
-	files := inboxFiles(t, cfg)
+	files := spoolFiles(t, cfg)
 	if len(files) != 1 {
-		t.Fatalf("inbox files = %v", files)
+		t.Fatalf("spool files = %v", files)
 	}
 	oldPath := files[0]
 	oldBytes, err := os.ReadFile(oldPath)
@@ -1018,9 +1018,9 @@ func TestDetailFailureEmitsFinalDegradedEvent(t *testing.T) {
 
 	clock.Advance(time.Second)
 	runCycle(t, cfg, true, false, clock)
-	files = inboxFiles(t, cfg)
+	files = spoolFiles(t, cfg)
 	if len(files) != 1 {
-		t.Fatalf("inbox after rerun = %v", files)
+		t.Fatalf("spool after rerun = %v", files)
 	}
 	thirdBytes, err := os.ReadFile(files[0])
 	if err != nil {
@@ -1068,9 +1068,9 @@ func TestHookRetrySameEventID(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	runCycle(t, cfg, true, false, clock)
-	files := inboxFiles(t, cfg)
+	files := spoolFiles(t, cfg)
 	if len(files) != 1 {
-		t.Fatalf("inbox files = %v", files)
+		t.Fatalf("spool files = %v", files)
 	}
 	eventPath := files[0]
 	infoBefore, err := os.Stat(eventPath)
@@ -1091,7 +1091,7 @@ func TestHookRetrySameEventID(t *testing.T) {
 	for _, p := range st.PendingDelivery {
 		pending = p
 	}
-	if pending.PostingID != "rbc:R-0000195394" || pending.Sink != state.SinkHook || pending.Attempts != 1 ||
+	if pending.PostingID != "rbc:R-0000195394" || pending.Sink != state.SinkSpool || pending.Attempts != 1 ||
 		pending.NextTryAt != formatTime(clock.Now().Add(30*time.Second)) ||
 		pending.ExpiresAt != formatTime(clock.Now().Add(24*time.Hour)) {
 		t.Fatalf("pending after first failure = %+v", pending)
@@ -1150,7 +1150,7 @@ func TestPendingRecreatesMissingFile(t *testing.T) {
 	payload := `{"event_id":"` + eventID + `","detected_at":"2026-12-29T21:00:00.000Z","source":"rbc","posting":{"id":"rbc:R-0000195394","url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","canonical_url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","apply_url":null,"company":"RBC","title":"Title","locations":[{"label":"Loc","city":null,"region":null,"country":null}],"work_mode":null,"posted_at":null,"closes_at":null,"description_text":null,"extra":{},"detail_complete":true}}` + "\n"
 	sum := sha256Hex([]byte(payload))
 	nowStr := formatTime(clock.Now())
-	eventPath := filepath.Join(cfg.Paths.InboxDir, eventID+".json")
+	eventPath := filepath.Join(cfg.Paths.SpoolDir, eventID+".json")
 	seedState(t, cfg, func(st *state.State) {
 		st.Seen["rbc:R-0000195394"] = state.SeenEntry{
 			FirstSeenAt:    nowStr,
@@ -1165,7 +1165,7 @@ func TestPendingRecreatesMissingFile(t *testing.T) {
 			PostingID: "rbc:R-0000195394",
 			Path:      eventPath,
 			SHA256:    sum,
-			Sink:      state.SinkHook,
+			Sink:      state.SinkSpool,
 			Attempts:  0,
 			NextTryAt: nowStr,
 			ExpiresAt: formatTime(clock.Now().Add(24 * time.Hour)),
@@ -1216,7 +1216,7 @@ func TestCorruptStateFatal(t *testing.T) {
 	}
 }
 
-func TestNoWritesOutsideStateAndInbox(t *testing.T) {
+func TestNoWritesOutsideStateAndSpool(t *testing.T) {
 	root := t.TempDir()
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1236,7 +1236,7 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 
 	cfg := testConfig(t, srv.URL)
 	cfg.Paths.StateDir = filepath.Join(root, "state")
-	cfg.Paths.InboxDir = filepath.Join(root, "inbox")
+	cfg.Paths.SpoolDir = filepath.Join(root, "spool")
 	hookScript, _, _, _ := makeHookScripts(t)
 	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	setSlices(t, &cfg, srv.URL, testSlice{Name: "ottawa", Keywords: "advisor"})
@@ -1247,7 +1247,7 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 		"state":            true,
 		"state/lock":       true,
 		"state/state.json": true,
-		"inbox":            true,
+		"spool":            true,
 	}
 	var found []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -1262,8 +1262,8 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		if strings.HasPrefix(rel, "inbox/") && strings.HasSuffix(rel, ".json") && !strings.Contains(rel, ".tmp") {
-			found = append(found, "inbox/*.json")
+		if strings.HasPrefix(rel, "spool/") && strings.HasSuffix(rel, ".json") && !strings.Contains(rel, ".tmp") {
+			found = append(found, "spool/*.json")
 			return nil
 		}
 		if allowed[rel] {
@@ -1275,14 +1275,14 @@ func TestNoWritesOutsideStateAndInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inboxCount := 0
+	spoolCount := 0
 	for _, f := range found {
-		if f == "inbox/*.json" {
-			inboxCount++
+		if f == "spool/*.json" {
+			spoolCount++
 		}
 	}
-	if inboxCount != 1 {
-		t.Fatalf("inbox files found = %d (%v)", inboxCount, found)
+	if spoolCount != 1 {
+		t.Fatalf("spool files found = %d (%v)", spoolCount, found)
 	}
 }
 
@@ -1291,7 +1291,7 @@ func TestConfigExampleValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("etc/config.yaml invalid: %v", err)
 	}
-	if cfg.Paths.StateDir != "/var/lib/jobs-collector" || cfg.Paths.InboxDir != "/var/lib/jobs-collector/inbox" ||
+	if cfg.Paths.StateDir != "/var/lib/jobs-collector" || cfg.Paths.SpoolDir != "/var/lib/jobs-collector/spool" ||
 		cfg.Delivery.Mode != "nats" || cfg.Delivery.NATS.URL != "nats://127.0.0.1:4222" ||
 		len(cfg.Delivery.Hook.Cmd) != 0 ||
 		cfg.Delivery.MaxAgeSeconds != 86400 || cfg.Delivery.Outbox.MaxEvents != 1000 ||
@@ -1324,9 +1324,9 @@ func TestConfigExampleValid(t *testing.T) {
 	}
 }
 
-func readInboxEvents(t *testing.T, cfg config.Config) []event.Event {
+func readSpoolEvents(t *testing.T, cfg config.Config) []event.Event {
 	t.Helper()
-	files := inboxFiles(t, cfg)
+	files := spoolFiles(t, cfg)
 	out := make([]event.Event, 0, len(files))
 	for _, f := range files {
 		data, err := os.ReadFile(f)
@@ -1425,7 +1425,7 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
 
 	runProvidersCycle(t, cfg, providers, true, true, clock)
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 2 {
 		t.Fatalf("events = %d, want 2: %+v", len(events), events)
 	}
@@ -1454,7 +1454,7 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	}
 
 	runProvidersCycle(t, cfg, providers, true, true, clock)
-	if got := len(readInboxEvents(t, cfg)); got != 2 {
+	if got := len(readSpoolEvents(t, cfg)); got != 2 {
 		t.Fatalf("events after second cycle = %d, want 2", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 2 {
@@ -1489,8 +1489,8 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	})
 
 	runProvidersCycle(t, cfg, providers, true, false, clock)
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("first cycle should seed beta silently, inbox=%d", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("first cycle should seed beta silently, spool=%d", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 0 {
 		t.Fatalf("first cycle hook calls = %d, want 0", got)
@@ -1513,7 +1513,7 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	beta.items = append(beta.items, source.Item{ExternalID: "43", URL: "https://example.test/job/43", Title: "Beta 43"})
 	clock.Advance(time.Minute)
 	runProvidersCycle(t, cfg, providers, true, false, clock)
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 1 || events[0].Source != "beta" || events[0].Posting.ID != "beta:43" {
 		t.Fatalf("second cycle events = %+v", events)
 	}
@@ -1595,7 +1595,7 @@ func TestProviderInvalidItemSkipped(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 1 || events[0].Posting.ID != "alpha:7" || events[0].Source != "alpha" {
 		t.Fatalf("events = %+v", events)
 	}
@@ -1684,7 +1684,7 @@ func TestScotiabankSourceEndToEnd(t *testing.T) {
 		t.Fatalf("logs missing expected events: emitted=%d full=%v fast=%v logs=%s", emitted, foundFull, foundFast, logs)
 	}
 
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 1 {
 		t.Fatalf("events = %+v", events)
 	}
@@ -1738,8 +1738,8 @@ func TestScotiabankSourceEndToEnd(t *testing.T) {
 			t.Fatalf("unexpected duplicate event_emitted: %v", l)
 		}
 	}
-	if len(inboxFiles(t, cfg)) != 1 || len(readHookCalls(t, hookLog)) != 1 || len(readAlertCalls(t, alertLog)) != 0 {
-		t.Fatalf("second cycle produced duplicates: files=%v hooks=%v alerts=%v", inboxFiles(t, cfg), readHookCalls(t, hookLog), readAlertCalls(t, alertLog))
+	if len(spoolFiles(t, cfg)) != 1 || len(readHookCalls(t, hookLog)) != 1 || len(readAlertCalls(t, alertLog)) != 0 {
+		t.Fatalf("second cycle produced duplicates: files=%v hooks=%v alerts=%v", spoolFiles(t, cfg), readHookCalls(t, hookLog), readAlertCalls(t, alertLog))
 	}
 	st2 := readStateFile(t, cfg)
 	if se2 := st2.Seen["scotiabank:123456789"]; se2.EventID != e.EventID {
@@ -1760,7 +1760,7 @@ func TestUnknownSourceTypeLeavesNoDirectories(t *testing.T) {
 	if _, err := os.Stat(cfg.Paths.StateDir); !os.IsNotExist(err) {
 		t.Fatalf("state dir should not be created: %v", err)
 	}
-	if _, err := os.Stat(cfg.Paths.InboxDir); !os.IsNotExist(err) {
-		t.Fatalf("inbox dir should not be created: %v", err)
+	if _, err := os.Stat(cfg.Paths.SpoolDir); !os.IsNotExist(err) {
+		t.Fatalf("spool dir should not be created: %v", err)
 	}
 }

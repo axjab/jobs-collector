@@ -12,7 +12,7 @@ const validSource = `{"id": "rbc", "type": "rbc", "options": {"base_url": "https
 const validConfig = `{
   "paths": {
     "state_dir": "/tmp/jobs-collector-state",
-    "inbox_dir": "/tmp/jobs-collector-inbox"
+    "spool_dir": "/tmp/jobs-collector-spool"
   },
   "polling": {
     "fast_interval_seconds": 45,
@@ -113,7 +113,7 @@ func TestLoadValid(t *testing.T) {
 
 func TestLoadDefaults(t *testing.T) {
 	minimal := `{
-  "paths": {"state_dir": "/tmp/s", "inbox_dir": "/tmp/i"},
+  "paths": {"state_dir": "/tmp/s", "spool_dir": "/tmp/i"},
   "polling": {"fast_interval_seconds": 45, "full_interval_seconds": 3600, "backfill_emit": false},
   "http": {"user_agent": "Test/1.0", "request_timeout_seconds": 20, "max_retries": 0, "detail_min_interval_ms": 0},
   "sources": [` + validSource + `]
@@ -291,6 +291,13 @@ func TestLoadRejectsUnknownField(t *testing.T) {
 				return strings.Replace(s, `"sources": [`, `"state_dir": "/legacy",`+"\n  "+`"sources": [`, 1)
 			},
 			wantErr: `unknown field "state_dir"`,
+		},
+		{
+			name: "legacy inbox_dir field",
+			edit: func(s string) string {
+				return strings.Replace(s, `"spool_dir"`, `"inbox_dir"`, 1)
+			},
+			wantErr: `unknown field "inbox_dir"`,
 		},
 		{
 			name: "unknown delivery.nats field",

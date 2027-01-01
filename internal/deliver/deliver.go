@@ -1,3 +1,5 @@
+// Package deliver provides atomic event-file publication and subprocess
+// execution helpers. Delivery and outbox orchestration lives in internal/daemon.
 package deliver
 
 import (

@@ -35,10 +35,10 @@ func newFilterReloadRunner(t *testing.T, cfg config.Config, providers map[string
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
-	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
+	if err := os.MkdirAll(cfg.Paths.SpoolDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	inboxAbs, err := filepath.Abs(cfg.Paths.InboxDir)
+	spoolAbs, err := filepath.Abs(cfg.Paths.SpoolDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func newFilterReloadRunner(t *testing.T, cfg config.Config, providers map[string
 		sourceIDs:       sourceIDs,
 		now:             clock.Now,
 		stderr:          &logs,
-		inboxAbs:        inboxAbs,
+		spoolAbs:        spoolAbs,
 		health:          newHealthTracker(clock.Now, 2*time.Duration(cfg.Polling.FastIntervalSeconds)*time.Second),
 		anomalyNotified: make(map[string]time.Time),
 	}
@@ -220,7 +220,7 @@ func TestDefaultFilterFileDiscoveredLog(t *testing.T) {
 	clock := newFakeClock()
 	root := t.TempDir()
 	raw, err := json.Marshal(map[string]any{
-		"paths": map[string]any{"state_dir": root + "/state", "inbox_dir": root + "/inbox"},
+		"paths": map[string]any{"state_dir": root + "/state", "spool_dir": root + "/spool"},
 		"polling": map[string]any{
 			"fast_interval_seconds": 45,
 			"full_interval_seconds": 3600,
@@ -340,7 +340,7 @@ func TestFilterReloadEmptyWarns(t *testing.T) {
 
 func eventPostingIDs(t *testing.T, cfg config.Config) []string {
 	t.Helper()
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	ids := make([]string, 0, len(events))
 	for _, e := range events {
 		ids = append(ids, e.Posting.ID)

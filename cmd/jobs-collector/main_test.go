@@ -140,7 +140,7 @@ func TestRunNoArgsNonTerminal(t *testing.T) {
 }
 
 const validCLIConfig = `{
-  "paths": {"state_dir": "/tmp/jobs-collector-state", "inbox_dir": "/tmp/jobs-collector-inbox"},
+  "paths": {"state_dir": "/tmp/jobs-collector-state", "spool_dir": "/tmp/jobs-collector-spool"},
   "polling": {"fast_interval_seconds": 45, "full_interval_seconds": 3600, "backfill_emit": false},
   "http": {"user_agent": "TestAgent/1.0", "request_timeout_seconds": 20, "max_retries": 3, "detail_min_interval_ms": 1000},
   "delivery": {
@@ -157,7 +157,7 @@ func writeCLIConfig(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "config.json")
 	content := strings.ReplaceAll(validCLIConfig, "/tmp/jobs-collector-state", filepath.Join(dir, "state"))
-	content = strings.ReplaceAll(content, "/tmp/jobs-collector-inbox", filepath.Join(dir, "inbox"))
+	content = strings.ReplaceAll(content, "/tmp/jobs-collector-spool", filepath.Join(dir, "spool"))
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ func TestOpenMissingFresh(t *testing.T) {
 	}
 	defer s.Close()
 	st := s.State()
-	if st.Version != 3 || st.Seen == nil || st.PendingDelivery == nil || st.Meta.Providers == nil {
+	if st.Version != 4 || st.Seen == nil || st.PendingDelivery == nil || st.Meta.Providers == nil {
 		t.Fatalf("fresh state = %+v", st)
 	}
 	if len(st.Seen) != 0 || len(st.PendingDelivery) != 0 || len(st.Meta.Providers) != 0 {
@@ -36,7 +36,7 @@ func TestLoadV2Migrates(t *testing.T) {
 	}
 	defer s.Close()
 	st := s.State()
-	if st.Version != 3 || st.Seen == nil || st.PendingDelivery == nil || st.Meta.Providers == nil {
+	if st.Version != 4 || st.Seen == nil || st.PendingDelivery == nil || st.Meta.Providers == nil {
 		t.Fatalf("migrated state = %+v", st)
 	}
 	seen := st.Seen["rbc:R-0000187978"]
@@ -48,11 +48,32 @@ func TestLoadV2Migrates(t *testing.T) {
 		t.Fatalf("migrated baseline = %+v", base)
 	}
 	p := st.PendingDelivery["eid"]
-	if p.Sink != SinkHook || p.PostingID != "rbc:R-0000187978" || p.Attempts != 2 || p.Event != "{}" {
+	if p.Sink != SinkSpool || p.PostingID != "rbc:R-0000187978" || p.Attempts != 2 || p.Event != "{}" {
 		t.Fatalf("migrated pending = %+v", p)
 	}
 	if st.Meta.Providers["rbc"].LastFullAt != "u" {
 		t.Fatalf("meta lost: %+v", st.Meta)
+	}
+}
+
+func TestLoadV3Migrates(t *testing.T) {
+	dir := t.TempDir()
+	body := `{"version":3,"seen":{},"pending_delivery":{"eid":{"posting_id":"rbc:R-0000187978","path":"p","sha256":"s","sink":"hook","attempts":2,"next_try_at":"t","expires_at":"e","event":"{}"}},"meta":{"providers":{}}}`
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(body), 0640); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open v3: %v", err)
+	}
+	defer s.Close()
+	st := s.State()
+	if st.Version != 4 {
+		t.Fatalf("version = %d, want 4", st.Version)
+	}
+	p := st.PendingDelivery["eid"]
+	if p.Sink != SinkSpool || p.PostingID != "rbc:R-0000187978" || p.Path != "p" || p.Event != "{}" {
+		t.Fatalf("migrated pending = %+v", p)
 	}
 }
 
@@ -89,7 +110,7 @@ func TestSaveReopenRoundTrip(t *testing.T) {
 	payload := `{"event_id":"5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43","posting":{"title":"<b>x</b>"}}` + "\n"
 	st.PendingDelivery["5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"] = PendingDelivery{
 		PostingID: "rbc:R-0000187978",
-		Path:      filepath.Join(dir, "inbox", "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43.json"),
+		Path:      filepath.Join(dir, "spool", "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43.json"),
 		SHA256:    "abc123",
 		Sink:      SinkNATS,
 		Attempts:  2,
@@ -154,6 +175,9 @@ func TestOpenAcceptsFilteredStatus(t *testing.T) {
 	if got != want {
 		t.Fatalf("filtered entry = %+v, want %+v", got, want)
 	}
+	if s.State().Version != 4 {
+		t.Fatalf("filtered v3 state version = %d, want 4", s.State().Version)
+	}
 	if len(s.State().PendingDelivery) != 0 {
 		t.Fatalf("pending deliveries = %+v, want none", s.State().PendingDelivery)
 	}
@@ -192,8 +216,8 @@ func TestSaveReplacesExistingAtomically(t *testing.T) {
 	if !strings.Contains(string(data), `"last_fast_at":"2026-12-29T21:01:00.000Z"`) {
 		t.Fatalf("state not replaced: %s", data)
 	}
-	if !strings.Contains(string(data), `"version":3`) || !strings.Contains(string(data), `"pending_delivery"`) {
-		t.Fatalf("state not v3: %s", data)
+	if !strings.Contains(string(data), `"version":4`) || !strings.Contains(string(data), `"pending_delivery"`) {
+		t.Fatalf("state not v4: %s", data)
 	}
 	info, err := os.Stat(filepath.Join(dir, "state.json"))
 	if err != nil {
@@ -213,7 +237,8 @@ func TestCorruptAndUnknownVersionRejected(t *testing.T) {
 	}{
 		{"malformed", `{not json`, "parse state.json"},
 		{"v1 rejected", v1Body, "unsupported state version 1"},
-		{"unknown version", `{"version":4,"seen":{},"pending_delivery":{},"meta":{}}`, "unsupported state version 4"},
+		{"unknown version", `{"version":5,"seen":{},"pending_delivery":{},"meta":{}}`, "unsupported state version 5"},
+		{"unknown field v4", `{"version":4,"seen":{},"pending_delivery":{},"meta":{},"extra":1}`, "unknown field"},
 		{"zero version", `{"seen":{},"pending_delivery":{},"meta":{}}`, "unsupported state version 0"},
 		{"unknown field v3", `{"version":3,"seen":{},"pending_delivery":{},"meta":{},"extra":1}`, "unknown field"},
 		{"unknown field v2", `{"version":2,"seen":{},"pending_summon":{},"meta":{},"extra":1}`, "unknown field"},

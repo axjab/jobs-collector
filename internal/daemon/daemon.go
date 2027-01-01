@@ -90,12 +90,17 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 		return err
 	}
 	defer store.Close()
-	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
-		return fmt.Errorf("daemon: create paths.inbox_dir: %w", err)
+	if err := os.MkdirAll(cfg.Paths.SpoolDir, 0750); err != nil {
+		return fmt.Errorf("daemon: create paths.spool_dir: %w", err)
 	}
-	inboxAbs, err := filepath.Abs(cfg.Paths.InboxDir)
+	spoolAbs, err := filepath.Abs(cfg.Paths.SpoolDir)
 	if err != nil {
-		return fmt.Errorf("daemon: abs paths.inbox_dir: %w", err)
+		return fmt.Errorf("daemon: abs paths.spool_dir: %w", err)
+	}
+	if normalizePendingPaths(store.State(), spoolAbs) {
+		if err := store.Save(); err != nil {
+			return err
+		}
 	}
 	var pub publisher
 	if cfg.Delivery.Mode == "nats" {
@@ -124,7 +129,7 @@ func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[
 		sourceIDs:       sourceIDs,
 		now:             now,
 		stderr:          stderr,
-		inboxAbs:        inboxAbs,
+		spoolAbs:        spoolAbs,
 		rng:             rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
 		health:          newHealthTracker(now, 2*time.Duration(cfg.Polling.FastIntervalSeconds)*time.Second),
 		publisher:       pub,
@@ -201,7 +206,7 @@ type runner struct {
 	sourceIDs       []string
 	now             func() time.Time
 	stderr          io.Writer
-	inboxAbs        string
+	spoolAbs        string
 	rng             *rand.Rand
 	health          *healthTracker
 	publisher       publisher
@@ -815,7 +820,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 		return emitEmitted, err
 	}
 	sum := sha256Hex(data)
-	eventPath := filepath.Join(r.inboxAbs, eventID+".json")
+	eventPath := filepath.Join(r.spoolAbs, eventID+".json")
 
 	st := r.st.State()
 	st.Seen[item.ID] = state.SeenEntry{
@@ -840,7 +845,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	if err := r.st.Save(); err != nil {
 		return emitEmitted, err
 	}
-	if _, _, err := deliver.WriteAtomic(r.inboxAbs, eventID+".json", data); err != nil {
+	if _, _, err := deliver.WriteAtomic(r.spoolAbs, eventID+".json", data); err != nil {
 		return emitEmitted, fmt.Errorf("daemon: write event file: %w", err)
 	}
 	r.log("info", "event_emitted", "new posting event emitted", map[string]any{
@@ -862,11 +867,13 @@ func (r *runner) deliveryMode() string {
 	return "spool"
 }
 
+// currentSink maps the configured delivery mode to the v4 state sink enum:
+// local-spool mode uses "spool" (hook optional); NATS mode uses "nats".
 func (r *runner) currentSink() string {
 	if r.deliveryMode() == "nats" {
 		return state.SinkNATS
 	}
-	return state.SinkHook
+	return state.SinkSpool
 }
 
 func (r *runner) deliveryMaxAge() time.Duration {

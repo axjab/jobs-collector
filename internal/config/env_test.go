@@ -13,7 +13,7 @@ func TestLoadEnvOverrides(t *testing.T) {
 	path := writeTemp(t, nats)
 	env := map[string]string{
 		"JOBS_COLLECTOR_PATHS_STATE_DIR":                        "/tmp/env-state",
-		"JOBS_COLLECTOR_PATHS_INBOX_DIR":                        "/tmp/env-inbox",
+		"JOBS_COLLECTOR_PATHS_SPOOL_DIR":                        "/tmp/env-spool",
 		"JOBS_COLLECTOR_HTTP_USER_AGENT":                        "EnvAgent/2.0",
 		"JOBS_COLLECTOR_POLLING_FAST_INTERVAL_SECONDS":          "11",
 		"JOBS_COLLECTOR_POLLING_FULL_INTERVAL_SECONDS":          "121",
@@ -47,7 +47,7 @@ func TestLoadEnvOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load with env overrides: %v", err)
 	}
-	if cfg.Paths.StateDir != "/tmp/env-state" || cfg.Paths.InboxDir != "/tmp/env-inbox" ||
+	if cfg.Paths.StateDir != "/tmp/env-state" || cfg.Paths.SpoolDir != "/tmp/env-spool" ||
 		cfg.HTTP.UserAgent != "EnvAgent/2.0" {
 		t.Fatalf("string overrides not applied: %+v", cfg)
 	}
@@ -111,7 +111,7 @@ func TestLoadFilterEnvOverride(t *testing.T) {
 			len(cfg.Filter.Exclude[0].Containing) != 1 || cfg.Filter.Exclude[0].Containing[0] != "manager" {
 			t.Fatalf("filter exclude = %+v", cfg.Filter.Exclude)
 		}
-		if cfg.Paths.StateDir != "/tmp/env-state" || cfg.Paths.InboxDir != "/tmp/jobs-collector-inbox" {
+		if cfg.Paths.StateDir != "/tmp/env-state" || cfg.Paths.SpoolDir != "/tmp/jobs-collector-spool" {
 			t.Fatalf("paths recursion broken: %+v", cfg.Paths)
 		}
 	})
@@ -260,7 +260,7 @@ func TestLoadEnvLeavesDefaultsAndUnsetFields(t *testing.T) {
 	if cfg.Polling.FastIntervalSeconds != 12 {
 		t.Fatalf("Polling.FastIntervalSeconds = %d, want 12", cfg.Polling.FastIntervalSeconds)
 	}
-	if cfg.Paths.StateDir != "/tmp/jobs-collector-state" || cfg.Paths.InboxDir != "/tmp/jobs-collector-inbox" {
+	if cfg.Paths.StateDir != "/tmp/jobs-collector-state" || cfg.Paths.SpoolDir != "/tmp/jobs-collector-spool" {
 		t.Fatalf("file values unexpectedly changed: %+v", cfg.Paths)
 	}
 	if cfg.Delivery.NATS.Stream != DefaultNatsStream || cfg.Delivery.Mode != "spool" {

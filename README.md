@@ -25,15 +25,19 @@ what counts as delivery:
 
 | Behaviour | Local spool (`delivery.mode: "spool"`) | NATS (`delivery.mode: "nats"`) |
 | --- | --- | --- |
-| Event file | Written atomically to `paths.inbox_dir`; never auto-deleted | Written as an audit copy; cleaned after the retention window |
+| Event file | Written atomically to `paths.spool_dir`; never auto-deleted | Written as an audit copy; cleaned after the retention window |
 | External delivery | Optional `delivery.hook.cmd` (disabled when empty) | Publishes to JetStream on `<delivery.nats.subject_prefix>.<source>` |
-| Delivery acknowledgement | Hook exit status | JetStream publisher acknowledgement |
+| Delivery acknowledgement | Local spool write accepted; or hook exit status when configured | JetStream publisher acknowledgement (`PubAck`) |
 | Event retention | Permanent by default | `delivery.event_retention_seconds` (default 7 days) for terminal files |
-| Retry management | Durable outbox with bounded backoff until `delivery.max_age_seconds` (default 24h) | Same outbox and deadline |
+| Retry management | Durable outbox (`pending_delivery` in `state.json`, not the spool) with bounded backoff until `delivery.max_age_seconds` (default 24h) | Same outbox and deadline |
+
+The event file is written in both modes before delivery is acknowledged. In
+NATS mode it is an audit copy, not the delivery sink.
 
 In spool mode with `delivery.hook.cmd: []`, writing the event file is the
-successful delivery (`event_spooled`); the file remains in the inbox for any
-independent consumer to read.
+successful delivery (`event_spooled`); the file remains in the local spool for
+any independent consumer to read. Spool consumers treat the directory as
+read-only; see the spool consumer contract in `docs/SPEC.md`.
 
 In both modes delivery tracking ends at the configured sink. The daemon never
 receives downstream consumer acknowledgements: `delivered` means the spool was
@@ -44,7 +48,7 @@ contract.
 ## Commands
 
 Run `just` or `just help` for the list. Recipes delegate to the Go toolchain and
-the daemon binary; state and inbox paths always come from the config file.
+the daemon binary; state and spool paths always come from the config file.
 
 | Command | Purpose |
 | --- | --- |
@@ -84,7 +88,7 @@ Formatting and vetting are folded into `just check`; apply formatting with
 ```sh
 just check
 just build
-cp etc/config.yaml config.yaml   # edit paths.state_dir/paths.inbox_dir to writable paths
+cp etc/config.yaml config.yaml   # edit paths.state_dir/paths.spool_dir to writable paths
 just run once config.yaml
 ```
 
@@ -102,8 +106,8 @@ remains accepted for compatibility. The format is selected by a case-sensitive
 filename suffix: only lowercase `.yaml`, `.yml`, and `.json` are accepted, and
 any other suffix (including uppercase or none) is rejected.
 `etc/config.yaml` uses the generic system paths
-`/var/lib/jobs-collector` and `/var/lib/jobs-collector/inbox`; for a non-root
-local run, point `paths.state_dir` and `paths.inbox_dir` at a writable
+`/var/lib/jobs-collector` and `/var/lib/jobs-collector/spool`; for a non-root
+local run, point `paths.state_dir` and `paths.spool_dir` at a writable
 directory.
 The daemon writes only inside those two directories. The default
 `delivery.mode: "spool"` writes

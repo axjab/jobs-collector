@@ -25,18 +25,22 @@ upstream job sites
 | Adapters | `jobs-collector` binary | Each adapter fetches its provider's pages, parses provider-native IDs and returns postings plus bounded detail enrichment. |
 | Daemon core | `jobs-collector` binary | Normalizes postings to `<source>:<external-id>`, deduplicates against `state.json`, enriches details (up to 3 attempts), and builds one immutable event per new canonical posting. |
 | Posting filter | `jobs-collector` binary | Applies include/exclude rules; an omitted filter matches all. A standalone `filter_file` hot-reloads at pass boundaries. Disallowed postings are recorded once as filtered and produce no event. |
-| Sinks | External | One active sink per run: local spool files by default, or NATS JetStream when configured. |
+| Sinks | Host-local spool / external NATS | One active sink per run: local spool files by default, or NATS JetStream when configured. |
 
 ## Outputs and side paths
 
 - **Local spool** (default): writes each allowed event atomically to
-  `paths.inbox_dir/<event_id>.json`. If `delivery.hook.cmd` is configured, the
-  delivery hook runs with the event ID, absolute event path and SHA-256; its
-  working state is durable and retried under the delivery deadline.
+  `paths.spool_dir/<event_id>.json`. If `delivery.hook.cmd` is configured, the
+  delivery hook runs with the event ID, absolute event path and SHA-256; the
+  delivery outbox in `state.json` is durable and retried under the delivery
+  deadline.
 - **NATS JetStream** (optional, `delivery.mode: "nats"`): publishes the same
   event bytes to stream `JOBS` under `jobs.posting.<source>`, using
-  `Nats-Msg-Id: <event_id>` for deduplication and waiting for acknowledgement.
-  `delivery.hook.cmd` must be empty in this mode.
+  `Nats-Msg-Id: <event_id>` for publisher-retry deduplication within JetStream's
+  duplicate window (NATS default: 2 minutes for the daemon-created stream) and
+  waiting for publisher acknowledgement (`PubAck`). Consumers must dedup by
+  `event_id`; `PubAck` does not mean downstream processing. `delivery.hook.cmd`
+  must be empty in this mode.
 - **Operational alerts** (best-effort): the daemon core sends operational
   notifications to configured ntfy channels and, when configured, runs
   `notifications.alert_cmd <kind> <message>` for anomalies, delivery failures,
@@ -49,10 +53,11 @@ upstream job sites
 - **`jobs-collector binary`** contains the RBC adapter, Scotiabank adapter,
   daemon core and posting filter. Adapters are in-process Go packages compiled
   into the same binary, not separate services.
-- **External** are the upstream job sites, local spool, NATS JetStream,
-  delivery hook, operational alerts and alert hook.
-- State (`paths.state_dir/state.json`) and spool inbox files
-  (`paths.inbox_dir/`) are host-local files owned by the daemon.
+- **External** are the upstream job sites, NATS JetStream, delivery hook,
+  operational alerts and alert hook.
+- State (`paths.state_dir/state.json`) and local spool files
+  (`paths.spool_dir/`) are host-local files owned by the daemon. In spool mode
+  the spool is the sink; in NATS mode those files are audit copies.
 
 ## Diagram artifacts
 

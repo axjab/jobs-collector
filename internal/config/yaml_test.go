@@ -21,7 +21,7 @@ const validYAMLOptions = `      base_url: "https://jobs.rbc.com"
 var validYAMLConfig = `# Test configuration in YAML.
 paths:
   state_dir: /tmp/jobs-collector-state
-  inbox_dir: /tmp/jobs-collector-inbox
+  spool_dir: /tmp/jobs-collector-spool
 polling:
   fast_interval_seconds: 45
   full_interval_seconds: 3600
@@ -79,7 +79,7 @@ func TestLoadYAMLValid(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load %s: %v", ext, err)
 			}
-			if cfg.Paths.StateDir != "/tmp/jobs-collector-state" || cfg.Paths.InboxDir != "/tmp/jobs-collector-inbox" ||
+			if cfg.Paths.StateDir != "/tmp/jobs-collector-state" || cfg.Paths.SpoolDir != "/tmp/jobs-collector-spool" ||
 				cfg.HTTP.UserAgent != "TestAgent/1.0" || cfg.Polling.FastIntervalSeconds != 45 ||
 				cfg.Polling.FullIntervalSeconds != 3600 || cfg.HTTP.RequestTimeoutSeconds != 20 ||
 				cfg.HTTP.MaxRetries != 3 || cfg.HTTP.DetailMinIntervalMS != 1000 || cfg.Polling.BackfillEmit ||

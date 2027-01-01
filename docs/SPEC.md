@@ -4,7 +4,7 @@
 
 `jobs-collector`: a provider-neutral Go daemon that watches configured job sources
 through small Go adapters, dedups postings by source-qualified identity in a
-persistent v3 state file, performs bounded detail enrichment, and emits one
+persistent v4 state file, performs bounded detail enrichment, and emits one
 immutable event per new posting. Delivery is at-least-once with a configurable
 deadline to the default local spool with an optional hook, or to an optional NATS
 JetStream stream. RBC is the first adapter, not the daemon's domain model.
@@ -39,13 +39,16 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   event has `detail_complete: true`; after 3 failures it emits one final
   degraded event with fallback fields and `detail_complete: false`. No later
   enrichment rewrite or re-emission occurs.
-- **R6 Delivery.** Default `delivery.mode: "spool"` writes the event atomically
-  to the spool inbox and optionally invokes `delivery.hook.cmd`. Optional
-  `delivery.mode: "nats"` publishes the same event bytes to NATS JetStream and
-  waits for publisher acknowledgement. At-least-once delivery uses a durable
-  local outbox with bounded backoff and a stale deadline (`delivery.max_age_seconds`,
-  default 24 hours). Delivery attempts expire; no consumer acknowledgement flows
-  back into ingress. Only one sink is active per run.
+- **R6 Delivery.** The event file is written atomically to `paths.spool_dir` in
+  both modes before delivery is acknowledged. Default `delivery.mode: "spool"`
+  treats the local spool as the sink and optionally invokes `delivery.hook.cmd`.
+  Optional `delivery.mode: "nats"` publishes the same event bytes to NATS
+  JetStream and waits for publisher acknowledgement; the local spool file is an
+  audit copy. At-least-once delivery uses the durable `pending_delivery` outbox
+  in `state.json` (not the spool directory) with bounded backoff and a stale
+  deadline (`delivery.max_age_seconds`, default 24 hours). Delivery attempts
+  expire; no consumer acknowledgement flows back into ingress. Only one sink is
+  active per run.
 - **R7 Untrusted content.** Posting content is untrusted data, never
   instructions; never log description text, credentials, or full page bodies.
   NATS URL credentials are redacted from errors.
@@ -81,7 +84,7 @@ and provider-specific scraping languages.
 ## Constraints
 
 - Single host, one OS user, Go 1.26.
-- The daemon writes only inside configured `paths.state_dir` and `paths.inbox_dir`.
+- The daemon writes only inside configured `paths.state_dir` and `paths.spool_dir`.
 - Config requires explicit paths; no daemon code introduces `/var/lib` defaults
   or reads `/var/lib/rbc-jobs`.
 - Unit tests use fixtures, `httptest`, and fake publishers only; they make zero
@@ -136,7 +139,7 @@ jobs-collector -h | --help
   atomic step, save state, exit 0.
 - Exit codes: 0 completed (anomalies/per-item failures/delivery failures do not
   change exit code; they are retried/expired per delivery contract); 1 fatal
-  (invalid config/state, state/inbox I/O error, lock held, health bind failure,
+  (invalid config/state, state/spool I/O error, lock held, health bind failure,
   NATS stream incompatibility); 2 usage error, including no config file found
   and no discoverable default; 130 interactive prompt aborted (Ctrl-C).
 - Single instance: non-blocking `flock` on `{paths.state_dir}/lock`.
@@ -161,7 +164,7 @@ explicit path (`--config` or `JOBS_COLLECTOR_CONFIG`) never falls back if missin
 ```yaml
 paths:
   state_dir: /var/lib/jobs-collector
-  inbox_dir: /var/lib/jobs-collector/inbox
+  spool_dir: /var/lib/jobs-collector/spool
 polling:
   fast_interval_seconds: 45
   full_interval_seconds: 3600
@@ -606,27 +609,34 @@ behavior is unaffected.
 
 ### Modes and hook
 
-`delivery.mode:"spool"` (default) writes the event file and, if `delivery.hook.cmd` is
-non-empty, executes it with appended positional args `<event_id> <abs event path>
-<sha256>`, working directory `paths.state_dir`, env inherited, timeout
-`delivery.hook.timeout_seconds`, killing the process group on timeout/context cancel. Empty
-`delivery.hook.cmd` is valid: the spool file is the delivery and the pending record clears
-on success. `delivery.mode:"nats"` publishes the exact event bytes to NATS; the
-hook is not invoked in this mode. Only one sink is active.
+In both modes the immutable event file is written atomically to
+`paths.spool_dir/<event_id>.json` before delivery is acknowledged. In NATS mode
+it is an audit copy, not the delivery sink.
+
+`delivery.mode:"spool"` (default) treats the local spool as the sink and, if
+`delivery.hook.cmd` is non-empty, executes the hook with appended positional args
+`<event_id> <abs event path> <sha256>`, working directory `paths.state_dir`, env
+inherited, timeout `delivery.hook.timeout_seconds`, killing the process group on
+timeout/context cancel. Empty `delivery.hook.cmd` is valid: the local spool
+write is the delivery and the pending record clears on success.
+`delivery.mode:"nats"` publishes the exact event bytes to NATS; the hook is not
+invoked in this mode. Only one sink is active.
 
 Logs use explicit hook terminology: `hook_ok` / `hook_failed`; failures include
 error detail (captured stderr capped at 512 bytes) and retry under the delivery
-deadline. Spool-only runs with empty `delivery.hook.cmd` log `event_spooled`.
+deadline. `event_spooled` means local-spool delivery was accepted with no hook
+configured; it is not the physical file-write log in hook or NATS modes.
 Pending records whose stored sink does not match the configured delivery mode
-  are not delivered; they are marked `failed` with a `delivery_sink_mismatch`
-  error.
+are not delivered; they are marked `failed` with a `delivery_sink_mismatch`
+error. Stored sink values are `spool` or `nats`; v3 pending records with sink
+`hook` migrate to `spool`.
 
 ### NATS JetStream
 
 - Official `github.com/nats-io/nats.go` client; connection is attempted at
   startup and lazily at publish. Initial NATS unavailability is non-fatal:
   `nats_unavailable` is logged at error with error detail, health is degraded,
-  and ingestion queues until outbox caps with retry/backoff.
+  and pending deliveries accumulate until outbox caps with retry/backoff.
 - Configured stream is ensured after a successful startup connect, best-effort:
   success logs `nats_stream_ready` at info with `stream`; failure logs
   `nats_stream_failed` at error, stays non-fatal, and leaves ensure
@@ -635,7 +645,11 @@ Pending records whose stored sink does not match the configured delivery mode
   that exact subject filter and refuse to mutate an incompatible stream.
 - Publish subject `<delivery.nats.subject_prefix>.<source>`, payload exact event JSON,
   header `Content-Type: application/json`, `Nats-Msg-Id: <event_id>`, and wait
-  for JetStream publisher acknowledgement with `delivery.nats.publish_timeout_seconds`.
+  for JetStream publisher acknowledgement (`PubAck`, confirming stream storage)
+  with `delivery.nats.publish_timeout_seconds`. `Nats-Msg-Id` suppresses
+  publisher retries only within the stream's duplicate-tracking window (NATS
+  default: 2 minutes for the daemon-created stream); consumers still must dedup
+  by `event_id` and must not treat `PubAck` as downstream processing.
 - Credentials from `delivery.nats.url` are redacted from error text; `delivery.nats.creds_file` may
   provide NATS user credentials.
 - Single-node JetStream file storage is the chosen durability boundary: accepted
@@ -660,12 +674,15 @@ Pending records whose stored sink does not match the configured delivery mode
   `hook_ok`, `event_spooled` (empty `delivery.hook.cmd`), or `nats_published`. Failure logs
   `hook_failed` or `nats_publish_failed` at error with attempts, next try time,
   and error.
-- Pending delivery survives provider removal; v2 migrated pending records use
-  sink `hook`. A pending record whose sink does not match the configured mode is
-  not delivered: it is removed, marked `failed`, and logged as
-  `delivery_sink_mismatch`. A crash after publish but before state save can republish the same
-  `event_id`; consumers must be idempotent. Delivery is at-least-once within the
-  deadline; expired events are deliberate accepted loss after the deadline.
+- Pending delivery survives provider removal; v2 and v3 migrated pending records
+  use sink `spool`. On daemon startup, every pending delivery path is normalized
+  to `<paths.spool_dir>/<event_id>.json`; if the file is missing there,
+  `ensureEventFile` reconstructs it from the stored event payload. A pending
+  record whose sink does not match the configured mode is not delivered: it is
+  removed, marked `failed`, and logged as `delivery_sink_mismatch`. A crash after
+  publish but before state save can republish the same `event_id`; consumers
+  must be idempotent. Delivery is at-least-once within the deadline; expired
+  events are deliberate accepted loss after the deadline.
 - If pending event file cannot be reconstructed, log `event_file_missing` at
   error with error, remove pending, set `delivery_status:"failed"`.
 - Context cancellation during delivery leaves pending unchanged (no attempt
@@ -685,6 +702,25 @@ Pending records whose stored sink does not match the configured delivery mode
   older than `delivery.event_retention_seconds` by file mtime are removed during cleanup;
   pending and unknown files are never removed. Cleanup errors log
   `audit_cleanup_failed`. Local spool files are not auto-deleted.
+
+## Spool consumer contract
+
+- Only regular files named `<event_id>.json` in `paths.spool_dir` are events.
+  Consumers ignore dotfiles, `.tmp-*` files, and subdirectories.
+- Event files are immutable and complete once published (temp + fsync + rename);
+  the daemon may reconstruct a pending file with the same bytes and name.
+- In `delivery.mode:"spool"`, the local spool is the authoritative sink and files
+  are never auto-deleted. In `delivery.mode:"nats"`, spool files are audit copies
+  subject to `event_retention_seconds`; consumers must use NATS for delivery.
+- The spool directory provides no ordering guarantee; consumers must not infer
+  event order from filenames or directory listing.
+- There is no claim, lease, or acknowledgement protocol in the spool. Multiple
+  consumers may read the same file; consumers must be idempotent by `event_id`
+  and/or `posting.id`.
+- Consumers treat the spool as read-only. Claiming, checkpoint, and
+  acknowledgement state belong in the consumer's own workspace, not in
+  `paths.spool_dir`. The daemon does not publish filesystem events or marker
+  files for consumers.
 
 ## Notification channels
 
@@ -773,7 +809,7 @@ credentials, or full page bodies.
 
 Opt-in via non-empty `health.addr`; daemon binds at startup (configured `:0`
 exposes ephemeral port in `health_listening` log); bind failure is fatal. Server
-starts after state/inbox setup and shuts down on exit with 5 s header timeout and
+starts after state/spool setup and shuts down on exit with 5 s header timeout and
 5 s graceful shutdown. Root `GET /` serves the existing plain-text health index;
 exact `GET /health` is the probe (unknown paths 404; other methods 405 with
 `Allow: GET`). Responses are JSON plus newline with `Content-Type:
@@ -806,16 +842,17 @@ Status precedence/codes:
   (`reason:"stale"`).
 - `ok` (200) — recent cycle and no degradation.
 
+`delivery.sink` is `spool` in local-spool mode and `nats` in NATS mode.
 `nats_connected` appears only for NATS mode. Health responses expose no paths,
 config, credentials, or posting content. The heartbeat is marked only after a
 full cycle (passes, pending deliveries, cleanup) completes without cancellation;
 degradation overrides success.
 
-## State file `{paths.state_dir}/state.json` (version 3)
+## State file `{paths.state_dir}/state.json` (version 4)
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "seen": {
     "rbc:R-0000195394": {
       "first_seen_at": "2026-12-30T17:17:07.144Z",
@@ -830,9 +867,9 @@ degradation overrides success.
   "pending_delivery": {
     "06c407b1-248a-4b34-a01d-81f14f465e3f": {
       "posting_id": "rbc:R-0000195394",
-      "path": "/var/lib/jobs-collector/inbox/06c407b1-248a-4b34-a01d-81f14f465e3f.json",
+      "path": "/var/lib/jobs-collector/spool/06c407b1-248a-4b34-a01d-81f14f465e3f.json",
       "sha256": "…",
-      "sink": "hook",
+      "sink": "spool",
       "attempts": 0,
       "next_try_at": "2026-12-30T17:17:07.144Z",
       "expires_at": "2026-12-31T17:17:07.144Z",
@@ -852,8 +889,11 @@ degradation overrides success.
 ```
 
 - `delivery_status`: `pending`, `delivered`, `expired`, `failed`, or `filtered`.
-- `sink`: `hook` or `nats`. Baseline entries have empty event ID/detected, no
-  pending record, `detail_complete:true`, `delivery_status:"delivered"`.
+- `sink`: `spool` or `nats`. `spool` is the local-spool delivery path (hook
+  optional); it does not assert that `delivery.hook.cmd` is configured.
+  Baseline entries have empty event ID/detected, no pending record,
+  `detail_complete:true`, and `delivery_status:"delivered"` as a settled/no-event
+  sentinel.
 - Filtered entries (new postings rejected by `filter`) have no pending delivery
   or event file and use this exact entry shape with empty `event_id` and
   `detected_at`:
@@ -869,16 +909,18 @@ degradation overrides success.
   }
   ```
   Later passes skip filtered entries like any other seen entry (Full may update
-  `last_seen_at`). An older binary rejects a state file containing `filtered`;
-  v3 key order otherwise stays unchanged.
+  `last_seen_at`). Older v3 binaries reject v4 state; v4 key order otherwise
+  stays unchanged.
 - Fresh/load initializes `seen`, `pending_delivery`, and `meta.providers` non-nil.
   Validate every `seen` key and `pending_delivery.posting_id` with
   `source.SplitID`; reject invalid statuses/sinks. State saves atomically (temp in
   state dir, fsync, rename, dir fsync) after every mutation.
-- Missing file → fresh v3 state. Malformed JSON, unknown fields, v1, or other
-  unknown versions → fatal without overwriting. Version 2 migration in memory:
+- Missing file → fresh v4 state. Malformed JSON, unknown fields, v1, or other
+  unknown versions → fatal without overwriting. Version 3 migration in memory:
+  preserve `seen`/`meta`; map pending sink `"hook"` to `"spool"`; daemon startup
+  normalizes pending paths into `paths.spool_dir`. Version 2 migration in memory:
   preserve `seen`/`meta`; map legacy `pending_summon` records to
-  `pending_delivery` with `sink:"hook"` and original payload bytes; map
+  `pending_delivery` with `sink:"spool"` and original payload bytes; map
   `detail_done` to `detail_complete`; derive delivery status from old delivered/
   pending fields. Migrated pending records with empty `expires_at` use their
   detected timestamp plus current delivery max age.
@@ -949,7 +991,7 @@ caps are 2 MiB search/detail and 64 MiB streaming feed.
 
 Checked-in `etc/config.yaml` targets the generic system paths
 `paths.state_dir: "/var/lib/jobs-collector"`,
-`paths.inbox_dir: "/var/lib/jobs-collector/inbox"`, `delivery.mode: "nats"`,
+`paths.spool_dir: "/var/lib/jobs-collector/spool"`, `delivery.mode: "nats"`,
 `delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
 `health.addr: "127.0.0.1:8080"`, `notifications.channels: [{"type":"ntfy"}]` targeting
 `https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The optional
@@ -979,6 +1021,6 @@ just notify-test --type anomaly --url http://127.0.0.1:<capture-port>/topic
 ```
 
 Prove malformed adapter config has no side effects with a temporary config that
-uses unknown source type and confirm state/inbox dirs are absent. Prove malformed
+uses unknown source type and confirm state/spool dirs are absent. Prove malformed
 state is fatal without overwriting. Unit tests must remain offline: fixtures,
 `httptest`, and fake NATS publishers only.

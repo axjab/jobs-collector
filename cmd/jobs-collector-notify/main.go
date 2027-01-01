@@ -162,7 +162,7 @@ func notificationMessage(kind string, now time.Time) (notify.Message, error) {
 		fields := map[string]any{
 			"event_id":        "06c407b1-248a-4b34-a01d-81f14f465e3f",
 			"posting_id":      "rbc:R-0000195394",
-			"sink":            "hook",
+			"sink":            "spool",
 			"configured_sink": "nats",
 			"attempts":        3,
 			"error":           "pending delivery sink does not match configured delivery mode",

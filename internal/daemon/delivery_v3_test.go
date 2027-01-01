@@ -111,9 +111,9 @@ func TestNATSPublishAckClearsPending(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	logs := runProvidersCycleWithSink(t, cfg, providers, pub, clock)
-	files := inboxFiles(t, cfg)
+	files := spoolFiles(t, cfg)
 	if len(files) != 1 {
-		t.Fatalf("inbox files = %v", files)
+		t.Fatalf("spool files = %v", files)
 	}
 	data, err := os.ReadFile(files[0])
 	if err != nil {
@@ -231,7 +231,7 @@ func TestDeliveryExpiresAtMaxAge(t *testing.T) {
 	if expired["level"] != "error" || expired["error"] == nil || expired["attempts"] == nil {
 		t.Fatalf("delivery_expired log = %v", expired)
 	}
-	files := inboxFiles(t, cfg)
+	files := spoolFiles(t, cfg)
 	if len(files) != 1 {
 		t.Fatalf("expired event file should be retained: %v", files)
 	}
@@ -256,8 +256,8 @@ func TestOutboxCapPausesAndResumesDiscovery(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
-	if got := len(inboxFiles(t, cfg)); got != 1 {
-		t.Fatalf("first cycle inbox files = %d, want 1", got)
+	if got := len(spoolFiles(t, cfg)); got != 1 {
+		t.Fatalf("first cycle spool files = %d, want 1", got)
 	}
 	st := readStateFile(t, cfg)
 	if len(st.PendingDelivery) != 1 || st.Seen["alpha:1"].DeliveryStatus != state.StatusPending {
@@ -305,10 +305,10 @@ func TestNATSAuditRetentionCleanup(t *testing.T) {
 			LastSeenAt:     nowStr,
 		}
 	})
-	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
+	if err := os.MkdirAll(cfg.Paths.SpoolDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(cfg.Paths.InboxDir, eventID+".json")
+	path := filepath.Join(cfg.Paths.SpoolDir, eventID+".json")
 	if err := os.WriteFile(path, []byte("{}"), 0640); err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,7 @@ func TestNATSStartupConnectFailureLogsAndDoesNotAbort(t *testing.T) {
 	}
 }
 
-func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
+func TestSpoolPendingNotDeliveredInNATSMode(t *testing.T) {
 	clock := newFakeClock()
 	cfg := natsTestConfig(t)
 	hookLog := filepath.Join(t.TempDir(), "hook.log")
@@ -448,19 +448,19 @@ func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
 		}
 		st.PendingDelivery[eventID] = state.PendingDelivery{
 			PostingID: "alpha:7",
-			Path:      filepath.Join(cfg.Paths.InboxDir, eventID+".json"),
+			Path:      filepath.Join(cfg.Paths.SpoolDir, eventID+".json"),
 			SHA256:    "deadbeef",
-			Sink:      state.SinkHook,
+			Sink:      state.SinkSpool,
 			Attempts:  19,
 			NextTryAt: formatTime(clock.Now().Add(time.Hour)),
 			ExpiresAt: formatTime(clock.Now().Add(24 * time.Hour)),
 			Event:     `{"event_id":"legacy"}`,
 		}
 	})
-	if err := os.MkdirAll(cfg.Paths.InboxDir, 0750); err != nil {
+	if err := os.MkdirAll(cfg.Paths.SpoolDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg.Paths.InboxDir, eventID+".json"), []byte(`{"event_id":"legacy"}`), 0640); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.Paths.SpoolDir, eventID+".json"), []byte(`{"event_id":"legacy"}`), 0640); err != nil {
 		t.Fatal(err)
 	}
 
@@ -478,6 +478,60 @@ func TestLegacyHookPendingNotDeliveredInNATSMode(t *testing.T) {
 	st := readStateFile(t, cfg)
 	if len(st.PendingDelivery) != 0 || st.Seen["alpha:7"].DeliveryStatus != state.StatusFailed {
 		t.Fatalf("state after mismatch = seen:%+v pending:%+v", st.Seen["alpha:7"], st.PendingDelivery)
+	}
+}
+
+func TestPendingPathNormalizedToSpool(t *testing.T) {
+	clock := newFakeClock()
+	cfg := testConfig(t, "https://example.invalid")
+	cfg.Sources = fakeSources("alpha")
+	cfg.Polling.BackfillEmit = true
+	cfg.Delivery.Hook.Cmd = nil
+	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
+	payload := `{"event_id":"` + eventID + `"}` + "\n"
+	sum := sha256Hex([]byte(payload))
+	nowStr := formatTime(clock.Now())
+	legacyPath := filepath.Join(t.TempDir(), "legacy-inbox", eventID+".json")
+	seedState(t, cfg, func(st *state.State) {
+		st.Seen["alpha:7"] = state.SeenEntry{
+			FirstSeenAt:    nowStr,
+			DetectedAt:     nowStr,
+			Discovery:      "widgets",
+			EventID:        eventID,
+			DetailComplete: true,
+			DeliveryStatus: state.StatusPending,
+			LastSeenAt:     nowStr,
+		}
+		st.PendingDelivery[eventID] = state.PendingDelivery{
+			PostingID: "alpha:7",
+			Path:      legacyPath,
+			SHA256:    sum,
+			Sink:      state.SinkSpool,
+			Attempts:  0,
+			NextTryAt: nowStr,
+			ExpiresAt: formatTime(clock.Now().Add(24 * time.Hour)),
+			Event:     payload,
+		}
+	})
+
+	runProvidersCycle(t, cfg, map[string]source.Provider{"alpha": &fakeProvider{}}, true, false, clock)
+	files := spoolFiles(t, cfg)
+	if len(files) != 1 || filepath.Base(files[0]) != eventID+".json" {
+		t.Fatalf("spool files = %v, want %s", files, eventID+".json")
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != payload {
+		t.Fatalf("recreated payload = %q, want %q", data, payload)
+	}
+	if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy pending path was written: %v", err)
+	}
+	st := readStateFile(t, cfg)
+	if len(st.PendingDelivery) != 0 || st.Seen["alpha:7"].DeliveryStatus != state.StatusDelivered {
+		t.Fatalf("state after normalization = seen:%+v pending:%+v", st.Seen["alpha:7"], st.PendingDelivery)
 	}
 }
 

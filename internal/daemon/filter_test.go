@@ -34,7 +34,7 @@ func TestExplicitEmptyFilterWarnsAndAllowsAll(t *testing.T) {
 	clock := newFakeClock()
 	root := t.TempDir()
 	raw, err := json.Marshal(map[string]any{
-		"paths": map[string]any{"state_dir": root + "/state", "inbox_dir": root + "/inbox"},
+		"paths": map[string]any{"state_dir": root + "/state", "spool_dir": root + "/spool"},
 		"polling": map[string]any{
 			"fast_interval_seconds": 45,
 			"full_interval_seconds": 3600,
@@ -71,8 +71,8 @@ func TestExplicitEmptyFilterWarnsAndAllowsAll(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
-	if got := len(readInboxEvents(t, cfg)); got != 1 {
-		t.Fatalf("inbox events = %d, want 1", got)
+	if got := len(readSpoolEvents(t, cfg)); got != 1 {
+		t.Fatalf("spool events = %d, want 1", got)
 	}
 	foundWarning := false
 	for _, l := range parseLogs(t, logs) {
@@ -104,9 +104,9 @@ func TestExcludeOnlyFilterAllowsNonMatches(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
-		t.Fatalf("inbox events = %+v", events)
+		t.Fatalf("spool events = %+v", events)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
 		t.Fatalf("hook calls = %d, want 1", got)
@@ -175,12 +175,12 @@ func TestFilterFastAndFullRecordFilteredWithoutSideEffects(t *testing.T) {
 			if provider.enrichCalls != 3 {
 				t.Fatalf("first cycle enrichCalls = %d, want 3", provider.enrichCalls)
 			}
-			events := readInboxEvents(t, cfg)
+			events := readSpoolEvents(t, cfg)
 			if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
-				t.Fatalf("inbox events = %+v", events)
+				t.Fatalf("spool events = %+v", events)
 			}
-			if got := len(inboxFiles(t, cfg)); got != 1 {
-				t.Fatalf("first cycle inbox files = %d, want 1", got)
+			if got := len(spoolFiles(t, cfg)); got != 1 {
+				t.Fatalf("first cycle spool files = %d, want 1", got)
 			}
 			calls := readHookCalls(t, hookLog)
 			if len(calls) != 1 || calls[0].EventID != events[0].EventID {
@@ -261,8 +261,8 @@ func TestFilterFastAndFullRecordFilteredWithoutSideEffects(t *testing.T) {
 			if provider.enrichCalls != 3 {
 				t.Fatalf("rerun enrichCalls = %d, want 3", provider.enrichCalls)
 			}
-			if got := len(inboxFiles(t, cfg)); got != 1 {
-				t.Fatalf("rerun inbox files = %d, want 1", got)
+			if got := len(spoolFiles(t, cfg)); got != 1 {
+				t.Fatalf("rerun spool files = %d, want 1", got)
 			}
 			if got := len(readHookCalls(t, hookLog)); got != 1 {
 				t.Fatalf("rerun hook calls = %d, want 1", got)
@@ -303,9 +303,9 @@ func TestFilterUsesFallbackPosting(t *testing.T) {
 	if provider.enrichCalls != 3 {
 		t.Fatalf("enrichCalls = %d, want 3", provider.enrichCalls)
 	}
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 1 {
-		t.Fatalf("inbox events = %+v", events)
+		t.Fatalf("spool events = %+v", events)
 	}
 	e := events[0]
 	if e.Posting.ID != "alpha:1" || e.Posting.DetailComplete ||
@@ -328,8 +328,8 @@ func TestFilterUsesFallbackPosting(t *testing.T) {
 	if provider.enrichCalls != 3 {
 		t.Fatalf("rerun enrichCalls = %d, want 3", provider.enrichCalls)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 1 {
-		t.Fatalf("rerun inbox files = %d, want 1", got)
+	if got := len(spoolFiles(t, cfg)); got != 1 {
+		t.Fatalf("rerun spool files = %d, want 1", got)
 	}
 }
 
@@ -354,8 +354,8 @@ func TestFilterRejectsFallbackPosting(t *testing.T) {
 	if provider.enrichCalls != 3 {
 		t.Fatalf("enrichCalls = %d, want 3", provider.enrichCalls)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("inbox files = %d, want 0", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("spool files = %d, want 0", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 0 {
 		t.Fatalf("hook calls = %d, want 0", got)
@@ -389,12 +389,12 @@ func TestFilterPrecedesPerPostingOutboxGate(t *testing.T) {
 	seedState(t, cfg, nil)
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
-	events := readInboxEvents(t, cfg)
+	events := readSpoolEvents(t, cfg)
 	if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
-		t.Fatalf("inbox events = %+v", events)
+		t.Fatalf("spool events = %+v", events)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 1 {
-		t.Fatalf("inbox files = %d, want 1", got)
+	if got := len(spoolFiles(t, cfg)); got != 1 {
+		t.Fatalf("spool files = %d, want 1", got)
 	}
 	st := readStateFile(t, cfg)
 	if len(st.PendingDelivery) != 1 {
@@ -440,8 +440,8 @@ func TestBackfillSeedingIgnoresFilter(t *testing.T) {
 	if provider.enrichCalls != 0 {
 		t.Fatalf("baseline seeding enrichCalls = %d, want 0", provider.enrichCalls)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("inbox files = %d, want 0", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("spool files = %d, want 0", got)
 	}
 	st := readStateFile(t, cfg)
 	se, ok := st.Seen["alpha:1"]
@@ -495,8 +495,8 @@ func TestFilterAppliesToRBC(t *testing.T) {
 	if got := detailRequests.Load(); got != 1 {
 		t.Fatalf("detail requests = %d, want 1", got)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("inbox files = %d, want 0", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("spool files = %d, want 0", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 0 {
 		t.Fatalf("hook calls = %d, want 0", got)
@@ -526,8 +526,8 @@ func TestFilterAppliesToRBC(t *testing.T) {
 	if got := detailRequests.Load(); got != 1 {
 		t.Fatalf("rerun detail requests = %d, want 1", got)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("rerun inbox files = %d, want 0", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("rerun spool files = %d, want 0", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 0 {
 		t.Fatalf("rerun hook calls = %d, want 0", got)
@@ -571,11 +571,11 @@ func TestFilterAppliesToScotiabank(t *testing.T) {
 	if got := detailRequests.Load(); got != 1 {
 		t.Fatalf("detail requests = %d, want 1", got)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("inbox files = %d, want 0", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("spool files = %d, want 0", got)
 	}
-	if got := len(readInboxEvents(t, cfg)); got != 0 {
-		t.Fatalf("inbox events = %d, want 0", got)
+	if got := len(readSpoolEvents(t, cfg)); got != 0 {
+		t.Fatalf("spool events = %d, want 0", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 0 {
 		t.Fatalf("hook calls = %d, want 0", got)
@@ -605,8 +605,8 @@ func TestFilterAppliesToScotiabank(t *testing.T) {
 	if got := detailRequests.Load(); got != 1 {
 		t.Fatalf("second Full+Fast detail requests = %d, want 1", got)
 	}
-	if got := len(inboxFiles(t, cfg)); got != 0 {
-		t.Fatalf("second cycle inbox files = %d, want 0", got)
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("second cycle spool files = %d, want 0", got)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 0 {
 		t.Fatalf("second cycle hook calls = %d, want 0", got)

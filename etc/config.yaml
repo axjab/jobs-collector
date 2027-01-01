@@ -3,7 +3,8 @@
 
 paths:
   state_dir: /var/lib/jobs-collector
-  inbox_dir: /var/lib/jobs-collector/inbox
+  # Local event spool (the pending-delivery outbox is state, not this dir).
+  spool_dir: /var/lib/jobs-collector/spool
 
 # Optional /health listener; set to health: {} (or leave addr empty) to disable it.
 health: { addr: "127.0.0.1:8080" }
