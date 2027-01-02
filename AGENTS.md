@@ -44,7 +44,8 @@ explicit and never part of `just check`.
   overview (`ARCHITECTURE.md`), spooling audit (`SPOOLING_AUDIT.md`), and
   architecture diagram (`daemon-architecture.html`, `architecture.gif`).
 - `etc/` — checked-in generic example configuration and standalone filter mapping.
-- `cmd/jobs-collector/` — CLI flags, signals, exit codes.
+- `cmd/jobs-collector/` — CLI flags, signals, exit codes, `-d`/`stop`/`logs`,
+  and the `doctor` screen.
 - `cmd/jobs-collector-notify/` — real notification test command used by
   `just notify-test`.
 - `internal/config/` — strict YAML/JSON config loading/validation (`sources`,
@@ -79,10 +80,13 @@ explicit and never part of `just check`.
   pass-boundary filter-file hot reload, final event emission, bounded delivery
   outbox, retention cleanup, optional notifications, and optional `/health`
   endpoint.
+- `internal/bglog/` — background (`-d`) log file: rotation, tail and follow.
+- `internal/doctor/` — read-only health checks behind `jobs-collector doctor`;
+  the screen lives in `cmd/jobs-collector/doctor_*.go`.
 - `internal/termui/` — inline terminal log presenter (human-readable TTY
   presentation only; non-TTY output stays JSON).
 - `testdata/` — fixtures only; never add secrets or postings.
-- `deploy/` — future `jobs-collector.service` deploy artifact.
+- `deploy/` — `jobs-collector.service` systemd unit.
 
 ## Rules
 

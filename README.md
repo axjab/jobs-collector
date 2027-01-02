@@ -93,6 +93,22 @@ index/field/matcher/matched results and reason (`allowed`, `no_include_match`,
 or `excluded`), never description text or filter tokens, plus `targeted_pass`
 with discovery `"targeted"`.
 
+### Background mode and health
+
+```sh
+bin/jobs-collector -d            # start in the background; returns once it is up
+bin/jobs-collector doctor        # what is healthy, and what to fix (--json for scripts)
+bin/jobs-collector logs -f       # follow the background log
+bin/jobs-collector stop          # shut down cleanly and wait; never force-kills
+```
+
+The background log is `{paths.state_dir}/jobs-collector.log`, rotated at 10 MiB
+with one old file. `doctor` only looks: it connects to the job sites, NATS and
+ntfy but scrapes, publishes and sends nothing, and exits `1` when something is
+broken, including when the daemon is not running. `-d` does not survive a
+reboot; for that, install `deploy/jobs-collector.service` (see
+`docs/INSTALL.md`). All four accept `--config <path>`.
+
 On an interactive terminal, daemon logs render inline as human-readable lines
 with a UTC timestamp, aligned level, message, and sorted context fields;
 `NO_COLOR` disables color styling. Empty or `dumb` `TERM` and renderer failure
