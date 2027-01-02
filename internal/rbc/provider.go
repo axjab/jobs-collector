@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"jobscollector/internal/event"
+	"jobscollector/internal/htmltext"
 	"jobscollector/internal/source"
 )
 
@@ -337,74 +338,104 @@ func itemSlug(rawURL string) string {
 	return "job"
 }
 
-// Posting builds the local fallback posting for an item without detail data.
-func (p *Provider) Posting(item source.Item) event.Posting {
-	slug := itemSlug(item.URL)
-	url := canonicalURL(p.baseURL, item.ExternalID, slug)
-	var title *string
-	if item.Title != "" {
-		title = new(item.Title)
+// Posting builds the local fallback record for an item without detail data.
+func (p *Provider) Posting(item source.Item) event.Job {
+	j := p.job(item, canonicalURL(p.baseURL, item.ExternalID, itemSlug(item.URL)), item.Title)
+	j.Locations = parseLocations(item.Location)
+	j.PostedOn = event.Day(item.PostedAt)
+	return j
+}
+
+// job returns the record fields shared by enriched and fallback postings. RBC
+// uses one number as both posting id and requisition id.
+func (p *Provider) job(item source.Item, fetched, title string) event.Job {
+	board := p.baseURL
+	if u, err := url.Parse(p.baseURL); err == nil {
+		board = u.Host
 	}
-	return event.Posting{
-		ID:           item.ID,
-		URL:          url,
-		CanonicalURL: new(url),
-		Company:      new("RBC"),
-		Title:        title,
-		Locations:    parseLocations(item.Location),
-		PostedAt:     event.NormalizeTimestamp(item.PostedAt),
-		Extra:        map[string]any{},
+	return event.Job{
+		Source: event.Source{
+			Provider:  "phenom",
+			Board:     board,
+			PostingID: item.ExternalID,
+			URL:       fetched,
+		},
+		RequisitionID: new(item.ExternalID),
+		URL:           fetched,
+		Title:         title,
+		Company:       event.Company{Name: new("RBC"), Domain: new("rbc.com")},
 	}
 }
 
+// pageCanonical returns the page's rel=canonical when it is on the configured
+// host and names the same requisition, without query or fragment.
+func (p *Provider) pageCanonical(href, reqID string) (string, bool) {
+	if id, _, ok := ReqIDFromJobURL(p.baseURL, href); !ok || id != reqID {
+		return "", false
+	}
+	u, err := url.Parse(strings.TrimSpace(href))
+	if err != nil || u.User != nil {
+		return "", false
+	}
+	u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+	return u.String(), true
+}
+
+// ItemFromURL converts a direct RBC posting URL, in either the reqId or the
+// page's canonical form, into an Item without fetching. The Item carries the
+// address Enrich fetches.
+func (p *Provider) ItemFromURL(rawURL string) (source.Item, error) {
+	reqID, slug, ok := ReqIDFromJobURL(p.baseURL, rawURL)
+	u, err := url.Parse(rawURL)
+	if !ok || err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
+		strings.Count(strings.Trim(u.Path, "/"), "/") != 4 { // ca/en/job/<id>/<slug>
+		return source.Item{}, errors.New("rbc: invalid detail URL")
+	}
+	return source.Item{ExternalID: reqID, URL: canonicalURL(p.baseURL, reqID, url.PathEscape(slug))}, nil
+}
+
 // Enrich fetches and parses the detail page for an item.
-func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Posting, error) {
+func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Job, error) {
 	slug := itemSlug(item.URL)
 	dj, err := p.client.Detail(ctx, item.ExternalID, slug)
 	if err != nil {
-		return event.Posting{}, err
+		return event.Job{}, err
 	}
 	if dj.ReqID != item.ExternalID {
-		return event.Posting{}, errors.New("rbc: detail reqId mismatch")
+		return event.Job{}, errors.New("rbc: detail reqId mismatch")
 	}
 	title := dj.Title
 	if title == "" {
 		title = item.Title
 	}
-	location := dj.Location
-	if location == "" {
-		location = item.Location
-	}
 	postedAt := dj.PostedAt
 	if postedAt == "" {
 		postedAt = item.PostedAt
 	}
-	postedPtr := event.NormalizeTimestamp(postedAt)
-	urlSlug := slug
-	if dj.Title != "" {
-		urlSlug = slugify(dj.Title)
+	j := p.job(item, canonicalURL(p.baseURL, item.ExternalID, slug), title)
+	if href, ok := p.pageCanonical(dj.CanonicalURL, item.ExternalID); ok {
+		j.URL = href
+	} else if dj.Title != "" {
+		j.URL = canonicalURL(p.baseURL, item.ExternalID, slugify(dj.Title))
 	}
-	if urlSlug == "" {
-		urlSlug = "job"
+	if u, err := url.Parse(dj.ApplyURL); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+		j.ApplyURL = new(dj.ApplyURL)
 	}
-	url := canonicalURL(p.baseURL, item.ExternalID, urlSlug)
-	var titlePtr *string
-	if title != "" {
-		titlePtr = new(title)
+	j.Locations = detailLocations(dj.Locations)
+	if len(j.Locations) == 0 {
+		location := dj.Location
+		if location == "" {
+			location = item.Location
+		}
+		j.Locations = parseLocations(location)
 	}
-	return event.Posting{
-		ID:              item.ID,
-		URL:             url,
-		CanonicalURL:    new(url),
-		ApplyURL:        nil,
-		Company:         new("RBC"),
-		Title:           titlePtr,
-		Locations:       parseLocations(location),
-		WorkMode:        nil,
-		PostedAt:        postedPtr,
-		ClosesAt:        closesAt(dj.PostingEndDate),
-		DescriptionText: descriptionText(dj.Description),
-		Extra:           map[string]any{},
-		DetailComplete:  true,
-	}, nil
+	j.Employment = employment(dj)
+	j.PostedOn = event.Day(postedAt)
+	j.Description = htmltext.Markdown(dj.Description)
+	if j.Description != nil {
+		j.ClosesOn = closesOn(dj.PostingEndDate, *j.Description)
+	} else {
+		j.ClosesOn = event.Day(dj.PostingEndDate)
+	}
+	return j, nil
 }

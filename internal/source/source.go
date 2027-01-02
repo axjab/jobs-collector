@@ -61,8 +61,8 @@ type Result struct {
 type Provider interface {
 	Fast(context.Context) Result
 	Full(context.Context) Result
-	Posting(Item) event.Posting
-	Enrich(context.Context, Item) (event.Posting, error)
+	Posting(Item) event.Job
+	Enrich(context.Context, Item) (event.Job, error)
 }
 
 // URLItemProvider is an optional adapter capability that converts one direct

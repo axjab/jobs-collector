@@ -490,32 +490,25 @@ func TestPostingFallback(t *testing.T) {
 		PostedAt:   "Dec 30, 2026",
 	}
 	got := p.Posting(item)
-	if got.ID != "scotiabank:123456789" || got.URL != url || got.CanonicalURL == nil || *got.CanonicalURL != url {
+	if got.Source.PostingID != "123456789" || got.Source.Provider != "successfactors" || got.URL != url || got.Source.URL != url {
 		t.Fatalf("identity = %+v", got)
 	}
-	if got.Company == nil || *got.Company != "Scotiabank" {
-		t.Fatalf("company = %v", got.Company)
+	if got.Company.Name == nil || *got.Company.Name != "Scotiabank" || got.Title != "Example Job" {
+		t.Fatalf("company/title = %+v", got)
 	}
-	if got.Title == nil || *got.Title != "Example Job" {
-		t.Fatalf("title = %v", got.Title)
-	}
-	if len(got.Locations) != 1 || got.Locations[0].Label == nil || *got.Locations[0].Label != "Toronto, ON, CA, M5H 1H1" ||
-		got.Locations[0].City == nil || *got.Locations[0].City != "Toronto" ||
-		got.Locations[0].Region == nil || *got.Locations[0].Region != "ON" ||
-		got.Locations[0].Country == nil || *got.Locations[0].Country != "CA" {
+	if len(got.Locations) != 1 || got.Locations[0].Text != "Toronto, ON, CA, M5H 1H1" ||
+		ptrString(got.Locations[0].City) != "Toronto" || ptrString(got.Locations[0].Region) != "ON" ||
+		ptrString(got.Locations[0].Country) != "CA" || ptrString(got.Locations[0].PostalCode) != "M5H 1H1" {
 		t.Fatalf("locations = %+v", got.Locations)
 	}
-	if got.PostedAt == nil || *got.PostedAt != "2026-12-30T00:00:00Z" {
-		t.Fatalf("posted_at = %v", got.PostedAt)
+	if ptrString(got.PostedOn) != "2026-12-30" {
+		t.Fatalf("posted_on = %v", got.PostedOn)
 	}
-	if got.ApplyURL != nil || got.ClosesAt != nil || got.WorkMode != nil || got.DescriptionText != nil {
+	if got.ApplyURL != nil || got.ClosesOn != nil || got.WorkMode != nil || got.Description != nil {
 		t.Fatalf("nullable fields = %+v", got)
 	}
-	if got.Extra == nil || len(got.Extra) != 0 || got.DetailComplete {
-		t.Fatalf("extra/detail_complete = %+v", got)
-	}
 	empty := p.Posting(source.Item{ID: "scotiabank:1", ExternalID: "1", URL: "https://jobs.scotiabank.com/job/X/1/", PostedAt: "not-a-date"})
-	if empty.Title != nil || empty.PostedAt != nil || len(empty.Locations) != 0 {
+	if empty.Title != "" || empty.PostedOn != nil || len(empty.Locations) != 0 {
 		t.Fatalf("empty fallback = %+v", empty)
 	}
 }
@@ -558,8 +551,7 @@ func TestItemFromURLTargetEscaping(t *testing.T) {
 	if requests.Load() != 1 || gotRequestURI != targetPath {
 		t.Fatalf("detail request = %q (count %d), want exact escaped path %q", gotRequestURI, requests.Load(), targetPath)
 	}
-	if posting.ID != "scotiabank:609148417" || posting.URL != wantURL ||
-		posting.CanonicalURL == nil || *posting.CanonicalURL != wantURL || !posting.DetailComplete {
+	if posting.Source.PostingID != "609148417" || posting.URL != wantURL || posting.Source.URL != wantURL {
 		t.Fatalf("posting = %+v", posting)
 	}
 
@@ -618,19 +610,19 @@ func TestEnrichSuccess(t *testing.T) {
 	if gotAccept != "text/html,application/xhtml+xml" || gotUA != "TestBrowser/1.0" {
 		t.Fatalf("headers = Accept:%q UA:%q", gotAccept, gotUA)
 	}
-	if got.ID != "scotiabank:123456789" || got.URL != url || got.CanonicalURL == nil || *got.CanonicalURL != url {
+	if got.Source.PostingID != "123456789" || got.URL != url {
 		t.Fatalf("identity = %+v", got)
 	}
-	if got.ApplyURL == nil || *got.ApplyURL != srv.URL+"/apply/123456789" {
-		t.Fatalf("apply_url = %v", got.ApplyURL)
+	if got.ApplyURL != nil {
+		t.Fatalf("apply_url without ATS context = %q", *got.ApplyURL)
 	}
-	if got.Company == nil || *got.Company != "Scotiabank" {
+	if ptrString(got.Company.Name) != "Scotiabank" {
 		t.Fatalf("company = %v", got.Company)
 	}
-	if got.Title == nil || *got.Title != "Example Job" {
+	if got.Title != "Example Job" {
 		t.Fatalf("title = %v", got.Title)
 	}
-	if len(got.Locations) != 1 || got.Locations[0].Label == nil || *got.Locations[0].Label != "Toronto, ON, CA, M5H 1H1" ||
+	if len(got.Locations) != 1 || got.Locations[0].Text != "Toronto, ON, CA" ||
 		got.Locations[0].City == nil || *got.Locations[0].City != "Toronto" ||
 		got.Locations[0].Region == nil || *got.Locations[0].Region != "ON" ||
 		got.Locations[0].Country == nil || *got.Locations[0].Country != "CA" {
@@ -639,18 +631,88 @@ func TestEnrichSuccess(t *testing.T) {
 	if got.WorkMode != nil {
 		t.Fatalf("work_mode = %q", *got.WorkMode)
 	}
-	if got.PostedAt == nil || *got.PostedAt != "2026-12-03T02:00:00Z" {
-		t.Fatalf("posted_at = %v", got.PostedAt)
+	if ptrString(got.PostedOn) != "2026-12-03" {
+		t.Fatalf("posted_at = %v", got.PostedOn)
 	}
-	if got.ClosesAt != nil {
-		t.Fatalf("closes_at = %v", got.ClosesAt)
+	if got.ClosesOn != nil {
+		t.Fatalf("closes_on = %v", got.ClosesOn)
 	}
-	if got.DescriptionText == nil || *got.DescriptionText != "Example & Description" {
-		t.Fatalf("description_text = %q", ptrString(got.DescriptionText))
+	if ptrString(got.Description) != "Example & Description" {
+		t.Fatalf("description_text = %q", ptrString(got.Description))
 	}
-	if got.Extra == nil || len(got.Extra) != 0 || !got.DetailComplete {
-		t.Fatalf("extra/detail_complete = %+v", got)
+}
+
+func TestEnrichEmitsPageCanonicalTitleAndATSContext(t *testing.T) {
+	const badPath = "/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southga%20te-Shopping-Centre-ON-K1V8R9/609148417/"
+	const canonicalPath = "/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southgate-Shopping-Centre-ON-K1V8R9/609148417/"
+	body := `<html><head>
+<link rel="canonical" href="CANONICAL_ORIGIN` + canonicalPath + `" />
+</head><body>
+<h1><span class="joblayouttoken-label">Title: </span><span itemprop="title">Customer Experience Associate - (37.5 hours / week) - Southgate Shopping Centre</span></h1>
+<span itemprop="description">Requisition ID: 282762<br>Join a purpose driven winning team.</span>
+<a class="dialogApplyBtn" href="/talentcommunity/apply/609148417/?locale=en_US">Apply</a>
+<script>j2w.init({ssoCompanyId: 'scotiabank', ssoUrl: 'https://career17.sapsf.com'});</script>
+</body></html>`
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.ReplaceAll(body, "CANONICAL_ORIGIN", srvURL)))
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+	p, err := NewProvider(json.RawMessage(`{"base_url":"`+srv.URL+`"}`), providerSettings())
+	if err != nil {
+		t.Fatal(err)
 	}
+	item := source.Item{
+		ID:         "scotiabank:609148417",
+		ExternalID: "609148417",
+		URL:        srv.URL + badPath,
+	}
+	got, err := p.Enrich(context.Background(), item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Source.URL != srv.URL+badPath {
+		t.Fatalf("source.url = %q, want requested item URL", got.Source.URL)
+	}
+	if got.URL != srv.URL+canonicalPath {
+		t.Fatalf("url = %q, want page canonical %q", got.URL, srv.URL+canonicalPath)
+	}
+	if got.Title != "Customer Experience Associate - (37.5 hours / week) - Southgate Shopping Centre" {
+		t.Fatalf("title = %v", got.Title)
+	}
+	wantATS := "https://career17.sapsf.com/careers?company=scotiabank&career_ns=job_application&career_job_req_id=282762"
+	if ptrString(got.ApplyURL) != wantATS || ptrString(got.RequisitionID) != "282762" {
+		t.Fatalf("apply_url/requisition_id = %q/%q", ptrString(got.ApplyURL), ptrString(got.RequisitionID))
+	}
+	if h := got.Employment.HoursPerWeek; h == nil || *h.Min != 37.5 || *h.Max != 37.5 {
+		t.Fatalf("hours_per_week = %+v", h)
+	}
+
+	t.Run("canonical id mismatch falls back to item URL", func(t *testing.T) {
+		badBody := `<html><head><link rel="canonical" href="CANONICAL_ORIGIN/job/Other/999999999/"></head><body>
+<h1>Title</h1><span itemprop="description">Text</span></body></html>`
+		var srv2URL string
+		srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(strings.ReplaceAll(badBody, "CANONICAL_ORIGIN", srv2URL)))
+		}))
+		defer srv2.Close()
+		p2, err := NewProvider(json.RawMessage(`{"base_url":"`+srv2.URL+`"}`), providerSettings())
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv2URL = srv2.URL
+		wantURL := srv2.URL + "/job/Title/777777777/"
+		got2, err := p2.Enrich(context.Background(), source.Item{
+			ID: "scotiabank:777777777", ExternalID: "777777777", URL: wantURL,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got2.URL != wantURL {
+			t.Fatalf("url = %q, want fallback %q", got2.URL, wantURL)
+		}
+	})
 }
 
 func TestEnrichMetadataOverridesFallbacksAndDescriptionScope(t *testing.T) {
@@ -688,30 +750,27 @@ func TestEnrichMetadataOverridesFallbacksAndDescriptionScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Title == nil || *got.Title != "Detail Title" {
+		if got.Title != "Detail Title" {
 			t.Fatalf("title = %v", got.Title)
 		}
-		if got.Company == nil || *got.Company != "Scotiabank Test" {
+		if ptrString(got.Company.Name) != "Scotiabank Test" {
 			t.Fatalf("company = %v", got.Company)
 		}
-		if len(got.Locations) != 1 || *got.Locations[0].Label != "Toronto, ON, CA, M5H 1H1" ||
+		if len(got.Locations) != 1 || got.Locations[0].Text != "Vancouver, BC, CA" ||
 			*locsCity(got.Locations[0]) != "Vancouver" || *locsRegion(got.Locations[0]) != "BC" || *locsCountry(got.Locations[0]) != "CA" {
 			t.Fatalf("locations = %+v", got.Locations)
 		}
-		if got.PostedAt == nil || *got.PostedAt != "2026-12-30T00:00:00Z" {
-			t.Fatalf("posted_at fallback = %v", got.PostedAt)
+		if ptrString(got.PostedOn) != "2026-12-30" {
+			t.Fatalf("posted_at fallback = %v", got.PostedOn)
 		}
-		if got.ClosesAt == nil || *got.ClosesAt != "2027-02-22T00:00:00Z" {
-			t.Fatalf("closes_at = %v", got.ClosesAt)
+		if ptrString(got.ClosesOn) != "2027-02-22" {
+			t.Fatalf("closes_on = %v", got.ClosesOn)
 		}
-		if got.ApplyURL == nil || *got.ApplyURL != srv.URL+"/apply/42" {
-			t.Fatalf("apply_url = %v", got.ApplyURL)
+		if ptrString(got.Description) != "In & Out" {
+			t.Fatalf("description_text = %q", ptrString(got.Description))
 		}
-		if got.DescriptionText == nil || *got.DescriptionText != "In & Out" {
-			t.Fatalf("description_text = %q", ptrString(got.DescriptionText))
-		}
-		if strings.Contains(*got.DescriptionText, "Outside") || strings.Contains(*got.DescriptionText, "AAA") || strings.Contains(*got.DescriptionText, "bad()") {
-			t.Fatalf("description leaked page content: %q", *got.DescriptionText)
+		if strings.Contains(*got.Description, "Outside") || strings.Contains(*got.Description, "AAA") || strings.Contains(*got.Description, "bad()") {
+			t.Fatalf("description leaked page content: %q", *got.Description)
 		}
 	})
 
@@ -739,20 +798,17 @@ func TestEnrichMetadataOverridesFallbacksAndDescriptionScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Title == nil || *got.Title != "Listing Title" {
+		if got.Title != "Listing Title" {
 			t.Fatalf("title fallback = %v", got.Title)
 		}
-		if got.Company == nil || *got.Company != "Scotiabank" {
+		if ptrString(got.Company.Name) != "Scotiabank" {
 			t.Fatalf("company default = %v", got.Company)
-		}
-		if got.ApplyURL != nil {
-			t.Fatalf("cross-host apply = %q, want nil", *got.ApplyURL)
 		}
 		if len(got.Locations) != 1 || *got.Locations[0].City != "Ottawa" || *got.Locations[0].Region != "ON" || *got.Locations[0].Country != "CA" {
 			t.Fatalf("locations fallback = %+v", got.Locations)
 		}
-		if got.PostedAt == nil || *got.PostedAt != "2026-12-28T00:00:00Z" {
-			t.Fatalf("posted_at fallback = %v", got.PostedAt)
+		if ptrString(got.PostedOn) != "2026-12-28" {
+			t.Fatalf("posted_at fallback = %v", got.PostedOn)
 		}
 	})
 }
@@ -818,5 +874,45 @@ func TestEnrichMissingMarkersErrorsWithoutLeakingData(t *testing.T) {
 				t.Fatalf("error leaked description/URL data: %q", err.Error())
 			}
 		})
+	}
+}
+
+// A posting must hash the same however it was discovered, or consumers would
+// read a targeted refetch as an edit.
+func TestEnrichHashIndependentOfDiscovery(t *testing.T) {
+	body := `<html><head><meta itemprop="addressLocality" content="Ottawa"><meta itemprop="addressRegion" content="ON">
+<meta itemprop="addressCountry" content="CA"><meta itemprop="datePosted" content="Fri Dec 18 00:00:00 UTC 2026"></head><body>
+<h1><span itemprop="title">Associate - (18.75-22.5 hours/week)</span></h1>
+<span itemprop="description"><p>Location(s):  Canada : Ontario : Ottawa <br><br>About us</p></span></body></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	p, err := NewProvider(json.RawMessage(`{"base_url":"`+srv.URL+`"}`), providerSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := source.Item{ExternalID: "5", URL: srv.URL + "/job/A/5/"}
+	listed := direct
+	listed.Title, listed.Location, listed.PostedAt = "Listing", "Ottawa, ON, CA, K1V8R9", "Dec 30, 2026"
+	var jobs []event.Job
+	for _, item := range []source.Item{direct, listed} {
+		j, err := p.Enrich(context.Background(), item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := event.Seal(&j); err != nil {
+			t.Fatal(err)
+		}
+		jobs = append(jobs, j)
+	}
+	if jobs[0].ContentHash != jobs[1].ContentHash {
+		t.Fatalf("hash differs by discovery:\n%+v\n%+v", jobs[0], jobs[1])
+	}
+	if jobs[0].Locations[0].Text != "Canada : Ontario : Ottawa" {
+		t.Fatalf("location text = %q", jobs[0].Locations[0].Text)
+	}
+	if h := jobs[0].Employment.HoursPerWeek; h == nil || *h.Min != 18.75 || *h.Max != 22.5 {
+		t.Fatalf("hours_per_week = %+v", h)
 	}
 }

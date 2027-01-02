@@ -32,24 +32,19 @@ func TestCanonicalURL(t *testing.T) {
 	}
 }
 
-func TestClosesAt(t *testing.T) {
-	if got := closesAt("2027-02-22"); got == nil || *got != "2027-02-22T00:00:00Z" {
-		t.Fatalf("closesAt date = %v", got)
+func TestClosesOn(t *testing.T) {
+	const cutoff = "Applications will be accepted until 11:59 PM on the day prior to the application deadline date above"
+	cases := []struct{ date, description, want string }{
+		{"2027-02-22", "", "2027-02-22"},
+		{"2027-01-26", cutoff, "2027-01-25"},
+		{"2027-03-01T00:00:00.000+0000", cutoff, "2027-02-28"},
+		{"", cutoff, "<nil>"},
+		{"not-a-date", "", "<nil>"},
 	}
-	if got := closesAt(""); got != nil {
-		t.Fatalf("closesAt empty = %v, want nil", *got)
-	}
-	if got := closesAt("2026-12-29T00:00:00.000+0000"); got == nil || *got != "2026-12-29T00:00:00Z" {
-		t.Fatalf("closesAt timestamp = %v", got)
-	}
-	if got := closesAt("2026-12-29"); got == nil || *got != "2026-12-29T00:00:00Z" {
-		t.Fatalf("closesAt date2 = %v", got)
-	}
-	if got := closesAt("not-a-date"); got != nil {
-		t.Fatalf("closesAt invalid = %v, want nil", *got)
-	}
-	if got := closesAt("2026-12-29T00:00:00"); got != nil {
-		t.Fatalf("closesAt no tz = %v, want nil", *got)
+	for _, tc := range cases {
+		if got := ptrString(closesOn(tc.date, tc.description)); got != tc.want {
+			t.Errorf("closesOn(%q) = %q, want %q", tc.date, got, tc.want)
+		}
 	}
 }
 
@@ -58,10 +53,10 @@ func TestParseLocations(t *testing.T) {
 	if len(locs) != 2 {
 		t.Fatalf("locations = %+v", locs)
 	}
-	if locs[0].Label == nil || *locs[0].Label != "TORONTO, Ontario, Canada" ||
+	if locs[0].Text != "TORONTO, Ontario, Canada" ||
 		locs[0].City == nil || *locs[0].City != "Toronto" ||
-		locs[0].Region == nil || *locs[0].Region != "Ontario" ||
-		locs[0].Country == nil || *locs[0].Country != "Canada" {
+		locs[0].Region != nil ||
+		locs[0].Country == nil || *locs[0].Country != "CA" {
 		t.Fatalf("location[0] = %+v", locs[0])
 	}
 	if locs[1].City == nil || *locs[1].City != "Ottawa" {
@@ -71,37 +66,9 @@ func TestParseLocations(t *testing.T) {
 		t.Fatalf("empty locations = %#v, want non-nil empty", got)
 	}
 	got := parseLocations("Remote")
-	if len(got) != 1 || got[0].Label == nil || *got[0].Label != "Remote" ||
+	if len(got) != 1 || got[0].Text != "Remote" ||
 		got[0].City != nil || got[0].Region != nil || got[0].Country != nil {
 		t.Fatalf("single-part location = %+v", got)
-	}
-}
-
-func TestDescriptionText(t *testing.T) {
-	raw := `<div><p>Job Description</p><p>Line&nbsp;one<br/>Line &amp; two</p></div>`
-	got := descriptionText(raw)
-	if got == nil || *got != "Job Description\nLine one\nLine & two" {
-		t.Fatalf("descriptionText = %v", got)
-	}
-
-	raw = `<style>.x{color:red}</style><SCRIPT type="text/javascript">alert(1)</SCRIPT><div>A</div>`
-	got = descriptionText(raw)
-	if got == nil || *got != "A" {
-		t.Fatalf("descriptionText script/style = %v", got)
-	}
-
-	raw = "<div><p>  Line\t  with   spaces  </p><br /><h2>Head</h2><ul><li>One</li><li>Two</li></ul></div>"
-	got = descriptionText(raw)
-	want := "Line with spaces\nHead\nOne\nTwo"
-	if got == nil || *got != want {
-		t.Fatalf("descriptionText normalization = %q, want %q", ptrString(got), want)
-	}
-
-	if got := descriptionText("<div>  <script>x</script> </div>"); got != nil {
-		t.Fatalf("descriptionText empty = %q, want nil", *got)
-	}
-	if got := descriptionText(""); got != nil {
-		t.Fatalf("descriptionText empty string = %v, want nil", got)
 	}
 }
 

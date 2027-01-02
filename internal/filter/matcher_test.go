@@ -9,8 +9,8 @@ import (
 	"jobscollector/internal/event"
 )
 
-func title(s string) event.Posting {
-	return event.Posting{Title: new(s)}
+func title(s string) event.Job {
+	return event.Job{Title: s}
 }
 
 func cond(field, token string) config.FilterCondition {
@@ -21,13 +21,13 @@ func TestMatches(t *testing.T) {
 	tests := []struct {
 		name    string
 		filter  config.FilterConfig
-		posting event.Posting
+		posting event.Job
 		want    bool
 	}{
 		{
 			name:    "omitted filter matches every posting",
 			filter:  config.FilterConfig{},
-			posting: event.Posting{},
+			posting: event.Job{},
 			want:    true,
 		},
 		{
@@ -67,7 +67,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldCompany, "rbc")},
 			},
-			posting: event.Posting{Company: new("RBC")},
+			posting: event.Job{Company: event.Company{Name: new("RBC")}},
 			want:    true,
 		},
 		{
@@ -75,7 +75,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldDescription, "analyst")},
 			},
-			posting: event.Posting{DescriptionText: new("Looking for an Analyst")},
+			posting: event.Job{Description: new("Looking for an Analyst")},
 			want:    true,
 		},
 		{
@@ -83,7 +83,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
 			},
-			posting: event.Posting{Locations: []event.Location{{Label: new("OTTAWA, Ontario, Canada")}}},
+			posting: event.Job{Locations: []event.Location{{Text: "OTTAWA, Ontario, Canada"}}},
 			want:    true,
 		},
 		{
@@ -91,7 +91,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "toronto")},
 			},
-			posting: event.Posting{Locations: []event.Location{{City: new("Toronto")}}},
+			posting: event.Job{Locations: []event.Location{{City: new("Toronto")}}},
 			want:    true,
 		},
 		{
@@ -99,7 +99,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ontario")},
 			},
-			posting: event.Posting{Locations: []event.Location{{Region: new("Ontario")}}},
+			posting: event.Job{Locations: []event.Location{{Region: new("Ontario")}}},
 			want:    true,
 		},
 		{
@@ -107,7 +107,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "canada")},
 			},
-			posting: event.Posting{Locations: []event.Location{{Country: new("Canada")}}},
+			posting: event.Job{Locations: []event.Location{{Country: new("Canada")}}},
 			want:    true,
 		},
 		{
@@ -115,7 +115,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "gatineau")},
 			},
-			posting: event.Posting{Locations: []event.Location{
+			posting: event.Job{Locations: []event.Location{
 				{City: new("Ottawa")},
 				{Region: new("Gatineau")},
 			}},
@@ -126,7 +126,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
 			},
-			posting: event.Posting{Locations: []event.Location{{}}},
+			posting: event.Job{Locations: []event.Location{{}}},
 			want:    false,
 		},
 		{
@@ -134,7 +134,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldLocation, "ottawa")},
 			},
-			posting: event.Posting{},
+			posting: event.Job{},
 			want:    false,
 		},
 		{
@@ -145,7 +145,7 @@ func TestMatches(t *testing.T) {
 					cond(config.FilterFieldLocation, "ottawa"),
 				},
 			},
-			posting: event.Posting{Locations: []event.Location{{City: new("Ottawa")}}},
+			posting: event.Job{Locations: []event.Location{{City: new("Ottawa")}}},
 			want:    true,
 		},
 		{
@@ -194,7 +194,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
 			},
-			posting: event.Posting{},
+			posting: event.Job{},
 			want:    false,
 		},
 		{
@@ -202,7 +202,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldDescription, "analyst")},
 			},
-			posting: event.Posting{},
+			posting: event.Job{},
 			want:    false,
 		},
 		{
@@ -210,7 +210,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{cond(config.FilterFieldCompany, "rbc")},
 			},
-			posting: event.Posting{},
+			posting: event.Job{},
 			want:    false,
 		},
 		{
@@ -218,7 +218,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"hybrid"}}},
 			},
-			posting: event.Posting{WorkMode: new("hybrid")},
+			posting: event.Job{WorkMode: new("hybrid")},
 			want:    true,
 		},
 		{
@@ -226,7 +226,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"onsite", "remote"}}},
 			},
-			posting: event.Posting{WorkMode: new("hybrid")},
+			posting: event.Job{WorkMode: new("hybrid")},
 			want:    false,
 		},
 		{
@@ -234,7 +234,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
-			posting: event.Posting{},
+			posting: event.Job{},
 			want:    false,
 		},
 		{
@@ -252,7 +252,7 @@ func TestMatches(t *testing.T) {
 				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
 				Exclude: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
-			posting: event.Posting{Title: new("Analyst"), WorkMode: new("remote")},
+			posting: event.Job{Title: "Analyst", WorkMode: new("remote")},
 			want:    false,
 		},
 		{
@@ -260,7 +260,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
-			posting: event.Posting{DescriptionText: new("This role is remote")},
+			posting: event.Job{Description: new("This role is remote")},
 			want:    false,
 		},
 		{
@@ -269,7 +269,7 @@ func TestMatches(t *testing.T) {
 				Include: []config.FilterCondition{cond(config.FilterFieldTitle, "analyst")},
 				Exclude: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}}},
 			},
-			posting: event.Posting{Title: new("Analyst"), DescriptionText: new("This role is remote")},
+			posting: event.Job{Title: "Analyst", Description: new("This role is remote")},
 			want:    true,
 		},
 		{
@@ -277,7 +277,7 @@ func TestMatches(t *testing.T) {
 			filter: config.FilterConfig{
 				Include: []config.FilterCondition{{Field: config.FilterFieldWorkMode, OneOf: []string{"onsite"}}},
 			},
-			posting: event.Posting{Locations: []event.Location{{City: new("Onsite")}}},
+			posting: event.Job{Locations: []event.Location{{City: new("Onsite")}}},
 			want:    false,
 		},
 		{
@@ -313,10 +313,10 @@ func TestMatches(t *testing.T) {
 
 func TestMatchesNilReceiver(t *testing.T) {
 	var m *Matcher
-	if !m.Matches(event.Posting{}) {
+	if !m.Matches(event.Job{}) {
 		t.Fatal("nil matcher must match every posting")
 	}
-	exp := m.Explain(event.Posting{})
+	exp := m.Explain(event.Job{})
 	if !exp.Allowed || exp.Reason != "allowed" ||
 		exp.Include == nil || exp.Exclude == nil ||
 		len(exp.Include) != 0 || len(exp.Exclude) != 0 {
@@ -341,7 +341,7 @@ func checkConditions(t *testing.T, got, want []ConditionResult) {
 
 func TestExplainConditions(t *testing.T) {
 	t.Run("match all matcher", func(t *testing.T) {
-		exp := New(config.FilterConfig{}).Explain(event.Posting{})
+		exp := New(config.FilterConfig{}).Explain(event.Job{})
 		if !exp.Allowed || exp.Reason != "allowed" ||
 			exp.Include == nil || exp.Exclude == nil ||
 			len(exp.Include) != 0 || len(exp.Exclude) != 0 {
@@ -357,8 +357,8 @@ func TestExplainConditions(t *testing.T) {
 			},
 			Exclude: []config.FilterCondition{cond(config.FilterFieldLocation, "toronto")},
 		})
-		exp := m.Explain(event.Posting{
-			Title:     new("Analyst"),
+		exp := m.Explain(event.Job{
+			Title:     "Analyst",
 			Locations: []event.Location{{City: new("Ottawa")}},
 		})
 		if !exp.Allowed || exp.Reason != "allowed" {
@@ -384,9 +384,9 @@ func TestExplainConditions(t *testing.T) {
 				{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}},
 			},
 		})
-		exp := m.Explain(event.Posting{
-			Title:   new("Senior Engineer"),
-			Company: new("ACME"),
+		exp := m.Explain(event.Job{
+			Title:   "Senior Engineer",
+			Company: event.Company{Name: new("ACME")},
 		})
 		if exp.Allowed || exp.Reason != "no_include_match" {
 			t.Fatalf("explanation = %+v", exp)
@@ -412,8 +412,8 @@ func TestExplainConditions(t *testing.T) {
 				{Field: config.FilterFieldWorkMode, OneOf: []string{"remote"}},
 			},
 		})
-		exp := m.Explain(event.Posting{
-			Title:     new("Manager Analyst"),
+		exp := m.Explain(event.Job{
+			Title:     "Manager Analyst",
 			Locations: []event.Location{{City: new("Toronto")}},
 		})
 		if exp.Allowed || exp.Reason != "excluded" {
@@ -454,9 +454,9 @@ func TestExplainConditions(t *testing.T) {
 				cond(config.FilterFieldTitle, "analyst"),
 			},
 		})
-		exp := m.Explain(event.Posting{
-			Title:           new("Analyst"),
-			DescriptionText: new(body + " " + token),
+		exp := m.Explain(event.Job{
+			Title:       "Analyst",
+			Description: new(body + " " + token),
 		})
 		if !exp.Allowed || exp.Reason != "allowed" {
 			t.Fatalf("explanation = %+v", exp)

@@ -67,7 +67,7 @@ func TestDaemonSendsPostingNotification(t *testing.T) {
 	if n.headers.Get("Priority") != "3" || n.headers.Get("Tags") != "briefcase" {
 		t.Fatalf("notification headers = %v", n.headers)
 	}
-	if !strings.Contains(n.body, "Posting ID: alpha:7") || !strings.Contains(n.body, "Event ID: ") ||
+	if !strings.Contains(n.body, "Posting ID: fake:board:7") || !strings.Contains(n.body, "Event ID: ") ||
 		!strings.Contains(n.body, "Location: TORONTO, Ontario, Canada") {
 		t.Fatalf("notification body =\n%s", n.body)
 	}

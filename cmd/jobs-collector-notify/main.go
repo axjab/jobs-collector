@@ -121,9 +121,10 @@ func notificationMessage(kind string, now time.Time) (notify.Message, error) {
 		return notify.PostingMessage(sampleEvent(now)), nil
 	case "event_emitted-degraded":
 		e := sampleEvent(now)
-		e.Posting.DetailComplete = false
-		e.Posting.ClosesAt = nil
-		e.Posting.DescriptionText = nil
+		e.Job.DescriptionComplete = false
+		e.Job.Status = event.StatusUnknown
+		e.Job.ClosesOn = nil
+		e.Job.Description = nil
 		return notify.PostingMessage(e), nil
 	case "anomaly":
 		fields := map[string]any{
@@ -183,36 +184,31 @@ func notificationMessage(kind string, now time.Time) (notify.Message, error) {
 }
 
 func sampleEvent(now time.Time) event.Event {
-	title := "Director, Transaction Services"
-	company := "RBC"
-	label := "TORONTO, Ontario, Canada"
-	city := "Toronto"
-	region := "Ontario"
-	country := "Canada"
 	url := "https://jobs.rbc.com/ca/en/job/R-0000195394/Director-Transaction-Services"
-	posted := "2026-12-01T00:00:00Z"
-	closes := "2027-01-31T00:00:00Z"
 	return event.Event{
-		EventID:    "06c407b1-248a-4b34-a01d-81f14f465e3f",
-		DetectedAt: now.UTC().Format("2006-01-02T15:04:05.000Z"),
-		Source:     "rbc",
-		Posting: event.Posting{
-			ID:           "rbc:R-0000195394",
-			URL:          url,
-			CanonicalURL: new(url),
-			Company:      new(company),
-			Title:        new(title),
+		EventID: "06c407b1-248a-4b34-a01d-81f14f465e3f",
+		Job: event.Job{
+			SchemaVersion: event.SchemaVersion,
+			ID:            "phenom:jobs.rbc.com:R-0000195394",
+			Source: event.Source{
+				Provider: "phenom", Board: "jobs.rbc.com",
+				PostingID: "R-0000195394", URL: url,
+			},
+			RequisitionID: new("R-0000195394"),
+			URL:           url,
+			Title:         "Director, Transaction Services",
+			Company:       event.Company{Name: new("RBC"), Domain: new("rbc.com")},
 			Locations: []event.Location{{
-				Label:   new(label),
-				City:    new(city),
-				Region:  new(region),
-				Country: new(country),
+				Text:    "TORONTO, Ontario, Canada",
+				City:    new("Toronto"),
+				Region:  new("ON"),
+				Country: new("CA"),
 			}},
-			PostedAt:        new(posted),
-			ClosesAt:        new(closes),
-			DescriptionText: nil,
-			Extra:           map[string]any{},
-			DetailComplete:  true,
+			PostedOn:            new("2026-12-01"),
+			ClosesOn:            new("2027-01-31"),
+			DescriptionComplete: true,
+			Status:              event.StatusOpen,
+			ObservedAt:          now.UTC().Format("2006-01-02T15:04:05.000Z"),
 		},
 	}
 }

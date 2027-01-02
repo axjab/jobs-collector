@@ -54,7 +54,7 @@ func TestRunURLSendsRealisticNotification(t *testing.T) {
 		"Company: RBC",
 		"Title: Director, Transaction Services",
 		"Location: TORONTO, Ontario, Canada",
-		"Posting ID: rbc:R-0000195394",
+		"Posting ID: phenom:jobs.rbc.com:R-0000195394",
 		"Detail: complete",
 	} {
 		if !strings.Contains(got.body, want) {
@@ -209,11 +209,10 @@ func TestRunErrors(t *testing.T) {
 	}
 }
 
-func TestSampleEventIsCompleteV3(t *testing.T) {
+func TestSampleEventMatchesJobShape(t *testing.T) {
 	e := sampleEvent(time.Date(2026, 12, 30, 17, 17, 7, 144000000, time.UTC))
-	if e.Source != "rbc" || e.Posting.ID != "rbc:R-0000195394" || !e.Posting.DetailComplete ||
-		e.DetectedAt != "2026-12-30T17:17:07.144Z" || len(e.Posting.Locations) != 1 ||
-		e.Posting.CanonicalURL == nil || e.Posting.Extra == nil {
+	if e.Job.ID != "phenom:jobs.rbc.com:R-0000195394" || !e.Job.DescriptionComplete ||
+		e.Job.ObservedAt != "2026-12-30T17:17:07.144Z" || len(e.Job.Locations) != 1 {
 		t.Fatalf("sample event = %+v", e)
 	}
 }

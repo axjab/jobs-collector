@@ -156,22 +156,12 @@ func (p *Provider) Full(ctx context.Context) source.Result {
 	return res
 }
 
-// Posting builds the local fallback posting for an item without detail data.
-func (p *Provider) Posting(item source.Item) event.Posting {
-	var title *string
-	if item.Title != "" {
-		title = new(item.Title)
-	}
-	return event.Posting{
-		ID:           item.ID,
-		URL:          item.URL,
-		CanonicalURL: new(item.URL),
-		Company:      new("Scotiabank"),
-		Title:        title,
-		Locations:    parseLocations(item.Location),
-		PostedAt:     event.NormalizeTimestamp(item.PostedAt),
-		Extra:        map[string]any{},
-	}
+// Posting builds the local fallback record for an item without detail data.
+func (p *Provider) Posting(item source.Item) event.Job {
+	j := p.job(item, item.URL, item.Title, companyName)
+	j.Locations = parseLocations(item.Location)
+	j.PostedOn = event.Day(item.PostedAt)
+	return j
 }
 
 // ItemFromURL converts a direct Scotiabank posting URL into an Item without
@@ -187,51 +177,46 @@ func (p *Provider) ItemFromURL(rawURL string) (source.Item, error) {
 }
 
 // Enrich fetches and parses the detail page for an item.
-func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Posting, error) {
+func (p *Provider) Enrich(ctx context.Context, item source.Item) (event.Job, error) {
 	externalID, absURL, ok := canonicalJobURL(p.base, item.URL)
 	if !ok || item.URL != absURL {
-		return event.Posting{}, errors.New("scotiabank: invalid detail URL")
+		return event.Job{}, errors.New("scotiabank: invalid detail URL")
 	}
 	if externalID != item.ExternalID {
-		return event.Posting{}, errors.New("scotiabank: detail job id mismatch")
+		return event.Job{}, errors.New("scotiabank: detail job id mismatch")
 	}
 	body, err := p.client.Detail(ctx, absURL)
 	if err != nil {
-		return event.Posting{}, err
+		return event.Job{}, err
 	}
 	d, err := parseDetail(body, p.base)
 	if err != nil {
-		return event.Posting{}, err
+		return event.Job{}, err
 	}
 	title := d.Title
 	if title == "" {
 		title = item.Title
 	}
-	var titlePtr *string
-	if title != "" {
-		titlePtr = new(title)
-	}
 	company := d.HiringOrganization
 	if company == "" {
-		company = "Scotiabank"
+		company = companyName
 	}
-	postedAt := event.NormalizeTimestamp(d.DatePosted)
-	if postedAt == nil {
-		postedAt = event.NormalizeTimestamp(item.PostedAt)
+	postedOn := event.Day(d.DatePosted)
+	if postedOn == nil {
+		postedOn = event.Day(item.PostedAt)
 	}
-	return event.Posting{
-		ID:              item.ID,
-		URL:             item.URL,
-		CanonicalURL:    new(item.URL),
-		ApplyURL:        d.ApplyURL,
-		Company:         new(company),
-		Title:           titlePtr,
-		Locations:       detailLocations(item.Location, d),
-		WorkMode:        nil,
-		PostedAt:        postedAt,
-		ClosesAt:        event.NormalizeTimestamp(d.ValidThrough),
-		DescriptionText: d.DescriptionText,
-		Extra:           map[string]any{},
-		DetailComplete:  true,
-	}, nil
+	canonicalURL := item.URL
+	if d.CanonicalURL != nil {
+		if canonicalID, absURL, ok := canonicalJobURL(p.base, *d.CanonicalURL); ok && canonicalID == item.ExternalID {
+			canonicalURL = absURL
+		}
+	}
+	j := p.job(item, canonicalURL, title, company)
+	j.RequisitionID = event.Text(d.RequisitionID)
+	j.ApplyURL = d.ATSURL
+	j.Locations = detailLocations(item.Location, d)
+	j.PostedOn = postedOn
+	j.ClosesOn = event.Day(d.ValidThrough)
+	j.Description = d.Description
+	return j, nil
 }

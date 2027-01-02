@@ -105,7 +105,7 @@ func TestExcludeOnlyFilterAllowsNonMatches(t *testing.T) {
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
 	events := readSpoolEvents(t, cfg)
-	if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
+	if len(events) != 1 || events[0].Job.ID != "fake:board:1" {
 		t.Fatalf("spool events = %+v", events)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
@@ -176,7 +176,7 @@ func TestFilterFastAndFullRecordFilteredWithoutSideEffects(t *testing.T) {
 				t.Fatalf("first cycle enrichCalls = %d, want 3", provider.enrichCalls)
 			}
 			events := readSpoolEvents(t, cfg)
-			if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
+			if len(events) != 1 || events[0].Job.ID != "fake:board:1" {
 				t.Fatalf("spool events = %+v", events)
 			}
 			if got := len(spoolFiles(t, cfg)); got != 1 {
@@ -192,7 +192,7 @@ func TestFilterFastAndFullRecordFilteredWithoutSideEffects(t *testing.T) {
 			if len(gotNotifications) != 1 {
 				t.Fatalf("notification requests = %d, want 1", len(gotNotifications))
 			}
-			if !strings.Contains(gotNotifications[0].body, "Posting ID: alpha:1") {
+			if !strings.Contains(gotNotifications[0].body, "Posting ID: fake:board:1") {
 				t.Fatalf("notification body = %s", gotNotifications[0].body)
 			}
 			if strings.Contains(gotNotifications[0].body, "alpha:2") || strings.Contains(gotNotifications[0].body, "alpha:3") {
@@ -292,8 +292,8 @@ func TestFilterUsesFallbackPosting(t *testing.T) {
 	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	provider := &fakeProvider{
 		items: []source.Item{{ExternalID: "1", URL: "https://example.test/job/1", Title: "Senior Analyst"}},
-		enrichFunc: func(source.Item) (event.Posting, error) {
-			return event.Posting{}, errors.New("detail unavailable")
+		enrichFunc: func(source.Item) (event.Job, error) {
+			return event.Job{}, errors.New("detail unavailable")
 		},
 	}
 	providers := map[string]source.Provider{"alpha": provider}
@@ -308,9 +308,9 @@ func TestFilterUsesFallbackPosting(t *testing.T) {
 		t.Fatalf("spool events = %+v", events)
 	}
 	e := events[0]
-	if e.Posting.ID != "alpha:1" || e.Posting.DetailComplete ||
-		e.Posting.Title == nil || *e.Posting.Title != "Senior Analyst" {
-		t.Fatalf("fallback event posting = %+v", e.Posting)
+	if e.Job.ID != "fake:board:1" || e.Job.DescriptionComplete || e.Job.Status != event.StatusUnknown ||
+		e.Job.Title != "Senior Analyst" {
+		t.Fatalf("fallback event job = %+v", e.Job)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
 		t.Fatalf("hook calls = %d, want 1", got)
@@ -343,8 +343,8 @@ func TestFilterRejectsFallbackPosting(t *testing.T) {
 	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	provider := &fakeProvider{
 		items: []source.Item{{ExternalID: "1", URL: "https://example.test/job/1", Title: "Infrastructure Engineer"}},
-		enrichFunc: func(source.Item) (event.Posting, error) {
-			return event.Posting{}, errors.New("detail unavailable")
+		enrichFunc: func(source.Item) (event.Job, error) {
+			return event.Job{}, errors.New("detail unavailable")
 		},
 	}
 	providers := map[string]source.Provider{"alpha": provider}
@@ -390,7 +390,7 @@ func TestFilterPrecedesPerPostingOutboxGate(t *testing.T) {
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
 	events := readSpoolEvents(t, cfg)
-	if len(events) != 1 || events[0].Posting.ID != "alpha:1" {
+	if len(events) != 1 || events[0].Job.ID != "fake:board:1" {
 		t.Fatalf("spool events = %+v", events)
 	}
 	if got := len(spoolFiles(t, cfg)); got != 1 {

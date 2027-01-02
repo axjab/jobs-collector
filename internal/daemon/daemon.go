@@ -761,12 +761,13 @@ const (
 	emitEmitted
 	emitFiltered
 	emitBlocked
+	emitSkipped
 )
 
 func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider, item source.Item, discovery string, now time.Time) (emitOutcome, error) {
 	detailOK := false
 	var lastErr error
-	var posting event.Posting
+	var posting event.Job
 	for attempt := 1; attempt <= detailTries; attempt++ {
 		if ctx.Err() != nil {
 			return emitAborted, nil
@@ -789,15 +790,27 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 		})
 		posting = p.Posting(item)
 	}
-	posting.ID = item.ID
-	posting.DetailComplete = detailOK
+	if posting.Title == "" {
+		// The record requires a title; leave the item unseen for a later pass.
+		r.log("warn", "invalid_item", "posting has no title", map[string]any{
+			"posting_id": item.ID,
+			"source":     sourceID,
+		})
+		return emitSkipped, nil
+	}
+	posting.Source.PostingID = item.ExternalID
+	posting.DescriptionComplete = detailOK && posting.Description != nil
+	posting.Status = event.StatusUnknown
+	if detailOK {
+		posting.Status = event.StatusOpen
+	}
 
 	nowStr := formatTime(now)
 	allowed := false
 	if r.explainFilter {
 		explanation := r.filter.Explain(posting)
 		allowed = explanation.Allowed
-		r.logFilterEvaluation(sourceID, posting, explanation)
+		r.logFilterEvaluation(sourceID, item.ID, posting, detailOK, explanation)
 	} else {
 		allowed = r.filter.Matches(posting)
 	}
@@ -830,12 +843,11 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 		return emitEmitted, err
 	}
 	detectedAt := nowStr
-	e := event.Event{
-		EventID:    eventID,
-		DetectedAt: detectedAt,
-		Source:     sourceID,
-		Posting:    posting,
+	posting.ObservedAt = detectedAt
+	if err := event.Seal(&posting); err != nil {
+		return emitEmitted, err
 	}
+	e := event.Event{EventID: eventID, Job: posting}
 	data, err := event.Marshal(e)
 	if err != nil {
 		return emitEmitted, err

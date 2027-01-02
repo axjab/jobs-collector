@@ -185,11 +185,11 @@ func TestParseDetailFixture(t *testing.T) {
 	if d.Title != "Example Job" {
 		t.Fatalf("title = %q", d.Title)
 	}
-	if d.DescriptionText == nil || *d.DescriptionText != "Example & Description" {
-		t.Fatalf("description = %q, want %q", ptrString(d.DescriptionText), "Example & Description")
+	if d.Description == nil || *d.Description != "Example & Description" {
+		t.Fatalf("description = %q, want %q", ptrString(d.Description), "Example & Description")
 	}
-	if strings.Contains(*d.DescriptionText, "TESTDATA") || strings.Contains(*d.DescriptionText, "<") {
-		t.Fatalf("description retained markup/data: %q", *d.DescriptionText)
+	if strings.Contains(*d.Description, "TESTDATA") || strings.Contains(*d.Description, "<") {
+		t.Fatalf("description retained markup/data: %q", *d.Description)
 	}
 	if d.AddressLocality != "Toronto" || d.AddressRegion != "ON" || d.AddressCountry != "CA" {
 		t.Fatalf("address meta = %+v", d)
@@ -200,8 +200,108 @@ func TestParseDetailFixture(t *testing.T) {
 	if d.ValidThrough != "" {
 		t.Fatalf("validThrough = %q, want empty", d.ValidThrough)
 	}
-	if d.ApplyURL == nil || *d.ApplyURL != "https://jobs.scotiabank.com/apply/123456789" {
-		t.Fatalf("apply = %v", d.ApplyURL)
+}
+
+func TestParseDetailLiveMarkupRegressions(t *testing.T) {
+	base := mustURL(t, "https://jobs.scotiabank.com")
+	body := `<!DOCTYPE html><html><head>
+<title>Customer Experience Associate - (37.5 hours / week) - Southgate Shopping Centre Job Details | Scotiabank</title>
+<link rel="canonical" href="https://jobs.scotiabank.com/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southgate-Shopping-Centre-ON-K1V8R9/609148417/" />
+<meta property="og:title" content="Customer Experience Associate - (37.5 hours / week) - Southgate Shopping Centre" />
+</head><body>
+<h1>
+<span class="joblayouttoken-label">Title: 
+</span>
+<span xml:lang="en-US" lang="en-US" itemprop="title" data-careersite-propertyid="title">Customer Experience Associate - (37.5 hours / week) - Southgate Shopping Centre
+</span>
+</h1>
+<span itemprop="description"><p>Requisition ID: 282762<br>Join a purpose driven winning team.</p></span>
+<a xml:lang="en-US" class="btn btn-primary apply dialogApplyBtn " href="/talentcommunity/apply/609148417/?locale=en_US">Apply now</a>
+<script>
+j2w.init({
+  "ssoCompanyId"   : 'scotiabank',
+  "ssoUrl"         : 'https://career17.sapsf.com'
+});
+j2w.Apply.init({
+  applyWithLinkedIn2Config : {"enabled":false,"internalId":"282762-en_US","email":""}
+});
+</script>
+</body></html>`
+	d, err := parseDetail([]byte(body), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Title != "Customer Experience Associate - (37.5 hours / week) - Southgate Shopping Centre" {
+		t.Fatalf("title = %q", d.Title)
+	}
+	wantCanonical := "https://jobs.scotiabank.com/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southgate-Shopping-Centre-ON-K1V8R9/609148417/"
+	if d.CanonicalURL == nil || *d.CanonicalURL != wantCanonical {
+		t.Fatalf("canonical = %v, want %q", d.CanonicalURL, wantCanonical)
+	}
+	if d.RequisitionID != "282762" {
+		t.Fatalf("requisition = %q", d.RequisitionID)
+	}
+	wantATS := "https://career17.sapsf.com/careers?company=scotiabank&career_ns=job_application&career_job_req_id=282762"
+	if d.ATSURL == nil || *d.ATSURL != wantATS {
+		t.Fatalf("ats = %v, want %q", d.ATSURL, wantATS)
+	}
+}
+
+func TestParseDetailTitleLabelAndATSFallbacks(t *testing.T) {
+	base := mustURL(t, "https://jobs.scotiabank.com")
+	cases := []struct {
+		name      string
+		body      string
+		wantTitle string
+		wantReq   string
+	}{
+		{
+			name:      "label span without itemprop",
+			body:      `<h1><span class="joblayouttoken-label">Title: </span>Branch Manager</h1><span itemprop="description">Text</span>`,
+			wantTitle: "Branch Manager",
+		},
+		{
+			name:      "inline title prefix stripped",
+			body:      `<h1>Title: Branch Manager</h1><span itemprop="description">Text</span>`,
+			wantTitle: "Branch Manager",
+		},
+		{
+			name:      "requisition from script internalId without sso config",
+			body:      `<h1>Branch Manager</h1><span itemprop="description">Text</span><script>applyWithLinkedIn2Config: {"internalId":"282762-en_US"}</script>`,
+			wantTitle: "Branch Manager",
+			wantReq:   "282762",
+		},
+		{
+			name:      "untrusted sso host rejected",
+			body:      `<h1>Branch Manager</h1><span itemprop="description">Requisition ID: 282762</span><script>ssoCompanyId: 'scotiabank', ssoUrl: 'https://evil.example.com'</script>`,
+			wantTitle: "Branch Manager",
+			wantReq:   "282762",
+		},
+		{
+			name:      "cross-host canonical rejected",
+			body:      `<h1>Branch Manager</h1><span itemprop="description">Text</span><link rel="canonical" href="https://example.com/job/X/123/">`,
+			wantTitle: "Branch Manager",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := parseDetail([]byte(tc.body), base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Title != tc.wantTitle {
+				t.Fatalf("title = %q, want %q", d.Title, tc.wantTitle)
+			}
+			if d.RequisitionID != tc.wantReq {
+				t.Fatalf("requisition = %q, want %q", d.RequisitionID, tc.wantReq)
+			}
+			if tc.name == "untrusted sso host rejected" && d.ATSURL != nil {
+				t.Fatalf("ats = %q, want nil", *d.ATSURL)
+			}
+			if tc.name == "cross-host canonical rejected" && d.CanonicalURL != nil {
+				t.Fatalf("canonical = %q, want nil", *d.CanonicalURL)
+			}
+		})
 	}
 }
 
@@ -234,8 +334,8 @@ func TestParseDetailMarkersAndFallbacks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "empty description allowed" && d.DescriptionText != nil {
-				t.Fatalf("description = %q, want nil", *d.DescriptionText)
+			if tc.name == "empty description allowed" && d.Description != nil {
+				t.Fatalf("description = %q, want nil", *d.Description)
 			}
 			if tc.name == "empty h1 allowed" && d.Title != "" {
 				t.Fatalf("title = %q, want empty", d.Title)
@@ -256,11 +356,8 @@ func TestParseDetailMarkersAndFallbacks(t *testing.T) {
 	if d.Title != "Example & Job" {
 		t.Fatalf("title = %q", d.Title)
 	}
-	if d.DescriptionText == nil || *d.DescriptionText != "Outer Inner" {
-		t.Fatalf("description = %q, want %q", ptrString(d.DescriptionText), "Outer Inner")
-	}
-	if d.ApplyURL != nil {
-		t.Fatalf("cross-host apply = %q, want nil", *d.ApplyURL)
+	if d.Description == nil || *d.Description != "Outer Inner" {
+		t.Fatalf("description = %q, want %q", ptrString(d.Description), "Outer Inner")
 	}
 	if d.ValidThrough != "2027-02-22" {
 		t.Fatalf("validThrough = %q", d.ValidThrough)

@@ -1,9 +1,10 @@
 package rbc
 
 import (
-	"html"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"jobscollector/internal/event"
@@ -31,10 +32,18 @@ func canonicalURL(baseURL, reqID, slug string) string {
 	return baseURL + "/ca/en/job/" + reqID + "/" + slug
 }
 
-// closesAt normalizes RBC's postingEndDate to RFC 3339 UTC. Date-only values
-// become midnight UTC; invalid or empty values yield nil.
-func closesAt(postingEndDate string) *string {
-	return event.NormalizeTimestamp(postingEndDate)
+// closesOn returns the last day an application is accepted. RBC postings that
+// stop at 11:59 PM the day before the listed deadline say so in the text.
+func closesOn(postingEndDate, description string) *string {
+	day := event.Day(postingEndDate)
+	if day == nil || !strings.Contains(strings.ToLower(description), "11:59 pm on the day prior to the application deadline") {
+		return day
+	}
+	t, err := time.Parse(time.DateOnly, *day)
+	if err != nil {
+		return day
+	}
+	return new(t.AddDate(0, 0, -1).Format(time.DateOnly))
 }
 
 // parseLocations converts RBC display locations into structured locations.
@@ -50,18 +59,12 @@ func parseLocations(raw string) []event.Location {
 		if label == "" {
 			continue
 		}
-		loc := event.Location{Label: new(label)}
+		loc := event.Location{Text: label}
 		pieces := strings.Split(label, ",")
 		if len(pieces) == 3 {
-			if city := normalizeLocationPart(strings.TrimSpace(pieces[0])); city != "" {
-				loc.City = new(city)
-			}
-			if region := normalizeLocationPart(strings.TrimSpace(pieces[1])); region != "" {
-				loc.Region = new(region)
-			}
-			if country := normalizeLocationPart(strings.TrimSpace(pieces[2])); country != "" {
-				loc.Country = new(country)
-			}
+			loc.City = event.Text(normalizeLocationPart(strings.TrimSpace(pieces[0])))
+			loc.Region = event.Region(pieces[1])
+			loc.Country = event.Country(pieces[2])
 		}
 		out = append(out, loc)
 	}
@@ -91,40 +94,56 @@ func normalizeLocationPart(s string) string {
 	return b.String()
 }
 
-var (
-	scriptStyleRE = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script\s*>`)
-	styleRE       = regexp.MustCompile(`(?is)<style\b[^>]*>.*?</style\s*>`)
-	brRE          = regexp.MustCompile(`(?i)<br\s*/?>`)
-	blockCloseRE  = regexp.MustCompile(`(?i)</(?:p|div|li|h[1-6]|tr)\s*>`)
-	tagRE         = regexp.MustCompile(`(?s)<[^>]*>`)
-	hspaceRE      = regexp.MustCompile(`[ \t]+`)
-)
-
-// descriptionText converts detail HTML to normalized plain text. Returns nil
-// when the result is empty.
-func descriptionText(raw string) *string {
-	s := scriptStyleRE.ReplaceAllString(raw, "")
-	s = styleRE.ReplaceAllString(s, "")
-	s = brRE.ReplaceAllString(s, "\n")
-	s = blockCloseRE.ReplaceAllString(s, "\n")
-	s = tagRE.ReplaceAllString(s, "")
-	s = html.UnescapeString(s)
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "\n")
-
-	lines := strings.Split(s, "\n")
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		line = strings.ReplaceAll(line, "\u00a0", " ")
-		line = hspaceRE.ReplaceAllString(line, " ")
-		line = strings.Trim(line, " \t")
-		if line != "" {
-			out = append(out, line)
+// detailLocations maps the detail page's location list.
+func detailLocations(list []DetailLocation) []event.Location {
+	out := make([]event.Location, 0, len(list))
+	for _, l := range list {
+		text := strings.TrimSpace(l.Text)
+		if text == "" {
+			continue
 		}
+		out = append(out, event.Location{
+			Text:       text,
+			Address:    event.Text(l.Address),
+			City:       event.Text(normalizeLocationPart(strings.TrimSpace(l.City))),
+			Region:     event.Region(l.StateCode),
+			PostalCode: event.Text(l.PostalCode),
+			Country:    event.Country(l.Country),
+		})
 	}
-	result := strings.Join(out, "\n")
-	if result == "" {
-		return nil
-	}
-	return new(result)
+	return out
 }
+
+// employment maps the terms RBC states as structured fields.
+func employment(d DetailJob) event.Employment {
+	var e event.Employment
+	switch strings.ToLower(strings.TrimSpace(d.Type)) {
+	case "full time":
+		e.Schedule = new(event.ScheduleFullTime)
+	case "part time":
+		e.Schedule = new(event.SchedulePartTime)
+	}
+	kind := strings.ToLower(d.JobType + " " + d.WorkerSubType)
+	switch {
+	case strings.Contains(kind, "casual"):
+		e.Term = new(event.TermCasual)
+	case strings.Contains(kind, "fixed term"), strings.Contains(kind, "temporary"), strings.Contains(kind, "seasonal"):
+		e.Term = new(event.TermFixed)
+	case strings.Contains(kind, "regular"), strings.Contains(kind, "permanent"):
+		e.Term = new(event.TermPermanent)
+	}
+	switch {
+	case internRE.MatchString(kind):
+		e.Relationship = new(event.RelationshipIntern)
+	case strings.Contains(kind, "contractor"):
+		e.Relationship = new(event.RelationshipContractor)
+	case strings.EqualFold(strings.TrimSpace(d.WorkerType), "employee"):
+		e.Relationship = new(event.RelationshipEmployee)
+	}
+	if hours, err := strconv.ParseFloat(strings.TrimSpace(d.WorkHours), 64); err == nil && hours > 0 {
+		e.HoursPerWeek = &event.Range{Min: new(hours), Max: new(hours)}
+	}
+	return e
+}
+
+var internRE = regexp.MustCompile(`\b(intern|internship|co-?op|student)\b`)

@@ -56,7 +56,7 @@ func newFilterReloader(path string, initial config.FilterConfig) *filterReloader
 	return f
 }
 
-func (f *filterReloader) Matches(posting event.Posting) bool {
+func (f *filterReloader) Matches(posting event.Job) bool {
 	if f == nil {
 		return true
 	}
@@ -67,7 +67,7 @@ func (f *filterReloader) Matches(posting event.Posting) bool {
 	return m.Matches(posting)
 }
 
-func (f *filterReloader) Explain(posting event.Posting) filter.Explanation {
+func (f *filterReloader) Explain(posting event.Job) filter.Explanation {
 	var m *filter.Matcher
 	if f != nil {
 		m = f.current.Load()

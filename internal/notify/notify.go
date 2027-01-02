@@ -110,21 +110,21 @@ func (n *Ntfy) Send(ctx context.Context, msg Message) error {
 
 // PostingMessage formats a new-posting change exactly as it is sent to users.
 func PostingMessage(e event.Event) Message {
-	p := e.Posting
+	p := e.Job
 	title := "New job posting"
-	if plain(p.Title) != "" {
-		title = "New job: " + plain(p.Title)
-		if c := plain(p.Company); c != "" {
+	if plainString(p.Title) != "" {
+		title = "New job: " + plainString(p.Title)
+		if c := plain(p.Company.Name); c != "" {
 			title += " at " + c
 		}
-	} else if c := plain(p.Company); c != "" {
+	} else if c := plain(p.Company.Name); c != "" {
 		title = "New job posting at " + c
 	}
 	var b strings.Builder
-	if c := plain(p.Company); c != "" {
+	if c := plain(p.Company.Name); c != "" {
 		fmt.Fprintf(&b, "Company: %s\n", c)
 	}
-	if t := plain(p.Title); t != "" {
+	if t := plainString(p.Title); t != "" {
 		fmt.Fprintf(&b, "Title: %s\n", t)
 	}
 	if locs := LocationLabels(p.Locations); locs != "" {
@@ -133,24 +133,25 @@ func PostingMessage(e event.Event) Message {
 	if p.WorkMode != nil && plain(p.WorkMode) != "" {
 		fmt.Fprintf(&b, "Work mode: %s\n", plain(p.WorkMode))
 	}
-	if p.PostedAt != nil && plain(p.PostedAt) != "" {
-		fmt.Fprintf(&b, "Posted: %s\n", plain(p.PostedAt))
+	if p.PostedOn != nil && plain(p.PostedOn) != "" {
+		fmt.Fprintf(&b, "Posted: %s\n", plain(p.PostedOn))
 	}
-	if p.ClosesAt != nil && plain(p.ClosesAt) != "" {
-		fmt.Fprintf(&b, "Closes: %s\n", plain(p.ClosesAt))
+	if p.ClosesOn != nil && plain(p.ClosesOn) != "" {
+		fmt.Fprintf(&b, "Closes: %s\n", plain(p.ClosesOn))
 	}
 	if u := safeClick(p.URL); u != "" {
 		fmt.Fprintf(&b, "URL: %s\n", u)
 	}
 	fmt.Fprintf(&b, "Posting ID: %s\n", plainString(p.ID))
 	fmt.Fprintf(&b, "Event ID: %s\n", plainString(e.EventID))
-	if p.DetailComplete {
-		b.WriteString("Detail: complete\n")
-	} else {
+	degraded := p.Status == event.StatusUnknown
+	if degraded {
 		b.WriteString("Detail: unavailable (fallback fields)\n")
+	} else {
+		b.WriteString("Detail: complete\n")
 	}
 	tags := []string{"briefcase"}
-	if !p.DetailComplete {
+	if degraded {
 		tags = append(tags, "warning")
 	}
 	return Message{
@@ -317,7 +318,7 @@ func FieldsBody(fields map[string]any) string {
 func LocationLabels(locs []event.Location) string {
 	parts := make([]string, 0, len(locs))
 	for _, loc := range locs {
-		label := plain(loc.Label)
+		label := plainString(loc.Text)
 		if label == "" && loc.City != nil {
 			label = plain(loc.City)
 		}

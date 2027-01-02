@@ -21,7 +21,9 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   IDs. Renaming a configured source ID changes the identity prefix; existing
   entries are not reused under a new ID. An adapter item with an empty external
   ID is skipped and logged as `invalid_item`; a stored posting ID that cannot be
-  split is fatal.
+  split is fatal. `posting_id` is the daemon's ledger, outbox and log key. The
+  delivered record carries its own source-independent `job.id` (see Event
+  contract), so renaming a source ID does not change record identity.
 - **R3 Dedup and completeness.** Persistent seen ledger keyed by complete
   `posting_id`; emit each posting once across widgets, sitemap, slices, providers,
   and reruns. Per-provider metadata tracks `backfill_done`; a newly configured
@@ -31,14 +33,17 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
   `totalHits`, failed page, or page cap. No pruning of unseen/removed postings or
   providers.
 - **R4 Event contract.** One compact single-line JSON object plus trailing
-  newline per new posting with the exact v3 fields below. Events are immutable
-  once emitted; each posting produces exactly one event.
+  newline per new posting: an envelope of `event_id` and a `job` record that
+  conforms to `docs/job.v1.schema.json`. Events are immutable once emitted; each
+  posting produces exactly one event.
 - **R5 Detail enrichment.** The adapter fetches and parses its own detail page
   and rejects detail data whose native identity does not match the item. The
   daemon calls `Enrich` up to 3 total attempts before emitting. On success the
-  event has `detail_complete: true`; after 3 failures it emits one final
-  degraded event with fallback fields and `detail_complete: false`. No later
-  enrichment rewrite or re-emission occurs.
+  record has `status: "open"`; after 3 failures it emits one final degraded
+  record with fallback fields, `status: "unknown"` and
+  `description_complete: false`. No later enrichment rewrite or re-emission
+  occurs. A record without a title cannot be emitted (the schema requires one):
+  the posting is logged as `invalid_item` and left unseen for a later pass.
 - **R6 Delivery.** The event file is written atomically to `paths.spool_dir` in
   both modes before delivery is acknowledged. Default `delivery.mode: "spool"`
   treats the local spool as the sink and optionally invokes `delivery.hook.cmd`.
@@ -384,17 +389,19 @@ type Item struct {
 type Provider interface {
     Fast(context.Context) Result
     Full(context.Context) Result
-    Posting(Item) event.Posting
-    Enrich(context.Context, Item) (event.Posting, error)
+    Posting(Item) event.Job
+    Enrich(context.Context, Item) (event.Job, error)
 }
 ```
 
 `Result` carries `Items`, `Complete`, `Discovery`, scalar `Stats`, and
 `Anomalies{Kind, Message, Fields}`. The daemon assigns `Item.ID` from source ID
 and external ID, skips empty external IDs, dedups within a pass, sorts items by
-posting ID, and sets `posting.ID` to the authoritative source-qualified ID.
-`Posting` is the fallback payload; `Enrich` returns the enriched payload or an
-error.
+posting ID, and sets `job.source.posting_id` to the item's external ID.
+`Posting` is the fallback record; `Enrich` returns the enriched record or an
+error. Adapters fill source facts; the daemon sets `status`,
+`description_complete` and `observed_at`, then `event.Seal` derives `id` and
+`content_hash`.
 
 ### RBC adapter
 
@@ -414,15 +421,25 @@ error.
   `delivery_status:"delivered"`); with `polling.backfill_emit=true` emit them. On complete
   pass advance `backfill_done`/`last_full_at`; update `last_seen_at` for seen
   reqIds. Unseen reqIds emit sorted ascending with discovery `"sitemap"`.
-- **RBC mapping:** `url` and `canonical_url` are the canonical RBC URL;
-  `apply_url:null`; `company:"RBC"`; `title` detail or slug fallback; locations
-  parsed from display text (semicolon/newline multiple entries; three-part
-  `City, Region, Country` populates trimmed subfields, all-uppercase city parts
-  normalized to title case; other shapes keep label with null subfields);
-  `work_mode:null` (no explicit RBC field; never inferred); `extra:{}`;
-  `posted_at`/`closes_at` normalized to UTC RFC 3339; `description_text` HTML
-  converted to normalized plain text or null; `detail_complete` set by daemon.
-  `Enrich` rejects mismatched detail reqId.
+- **RBC mapping:** `source.provider:"phenom"`, `source.board` is the
+  `base_url` host, `posting_id` and `requisition_id` are the reqId. `url` is the
+  detail page's `rel=canonical` without query or fragment when it is on the
+  configured host and names the same reqId, else the constructed job URL.
+  `apply_url` is the detail `applyUrl` (http/https) or null. `company` is
+  `{RBC, rbc.com}`; `title` detail or slug fallback. `locations` come from
+  `multi_location` (text, address, city, postal code, country) with region codes
+  from the parallel `standardised_multi_location`; without it, display text is
+  split on semicolons/newlines and a three-part `City, Region, Country`
+  populates city, region and country. `employment` maps `type` (schedule),
+  `jobType`/`workerSubType` (term, intern, contractor), `workerTypeDes`
+  (employee) and `workHours`. `posted_on` is the source calendar day.
+  `closes_on` is the `postingEndDate` day, minus one when the description says
+  applications close at 11:59 PM the day before the deadline. `work_mode`,
+  `language`, `department` and `pay` are null or empty. `Enrich` rejects
+  mismatched detail reqId.
+- **RBC posting URLs:** `run <posting-url>` accepts
+  `{base_url}/ca/en/job/<reqId or jobSeqNo>/<slug>` without query or fragment.
+  The item URL is the reqId form, which is what detail enrichment fetches.
 - Anomaly kinds: `count_mismatch`, `widgets_failed`, `widgets_page_cap`,
   `widgets_bad_response`, `sitemap_index_invalid`, `sitemap_fetch_failed`.
 
@@ -496,78 +513,61 @@ or directories. Native posting IDs are the numeric trailing path segment of
 - **Enrich and fallback mapping:** `Enrich` first validates `item.url` with
   `canonicalJobURL`, requires the exact canonical absolute URL and matching
   numeric `ExternalID`, then fetches only that same-origin URL with the global
-  detail throttle. Required clean detail `<h1>` (tag/entity cleaned; missing h1
-  is an error) and balanced `span[itemprop=description]` region (nested spans
-  handled; missing region is an error; present-but-empty is allowed as null).
-  JobPosting `<meta itemprop>` fields supply addressLocality/addressRegion/
-  addressCountry, datePosted, hiringOrganization, and optional validThrough;
-  missing/invalid metadata is nonfatal. `a.dialogApplyBtn` href resolves against
-  `base_url` and must be http(s) same-host; missing/invalid yields
-  `apply_url:null`. Mapping: `url=canonical_url=item.url`, `id=item.id`,
-  `title` detail h1 else listing title, `company` hiringOrganization else
-  `"Scotiabank"`, `locations` detail metadata when available else listing label
-  (raw listing label retained; metadata replaces structured subfields and
-  unknown subfields are null), `posted_at` detail datePosted else normalized
-  listing date else null, `closes_at` validThrough only (else null),
-  `work_mode:null`, `description_text` normalized plain text from the
-  description region only (no HTML, scripts, styles or embedded images),
-  `extra:{}`, `detail_complete:true`. `Posting(item)` fallback returns the
-  source-qualified item ID, same URL/canonical URL, company `"Scotiabank"`,
-  nullable title, parsed listing location, normalized listing timestamp, nil
-  apply/closes/work_mode/description, `extra:{}`, and `detail_complete:false`.
+  detail throttle. Required detail `<h1>` (missing h1 is an error): the title
+  comes from the heading's `itemprop="title"` node when present, otherwise from
+  the heading after dropping `joblayouttoken-label` label spans and any leading
+  `Title:` label; tags/entities are cleaned. Balanced
+  `span[itemprop=description]` region (nested spans handled; missing region is
+  an error; present-but-empty is allowed as null). JobPosting `<meta itemprop>`
+  fields supply addressLocality/addressRegion/addressCountry, postalCode,
+  datePosted, hiringOrganization, and optional validThrough; missing/invalid
+  metadata is nonfatal. Mapping: `source.provider:"successfactors"`,
+  `source.board` is the `base_url` host, `source.url` is `item.url`. A
+  same-origin `<link rel="canonical">` with a matching numeric posting ID
+  supplies `url` (clean slug even when `item.url` carries percent-encoding);
+  missing, invalid, cross-host, or mismatched-ID values fall back to `item.url`.
+  `requisition_id` comes from the description `Requisition ID:` text or
+  `internalId`. `apply_url` is
+  `https://<sapsf-host>/careers?company=<id>&career_ns=job_application&career_job_req_id=<req>`
+  when the page exposes SuccessFactors `ssoUrl`/`ssoCompanyId` and a
+  requisition ID, else null (the page's Apply anchor redirects to the homepage
+  without a session). `title` detail title else listing title; `company`
+  hiringOrganization else `"Scotiabank"`, domain `scotiabank.com`;
+  `employment.hours_per_week` from "N hours/week" in the title. The location
+  text is the description's `Location(s):` line, else the joined metadata, else
+  the listing label; structured subfields come from metadata. Detail values are
+  preferred over listing values so the same posting hashes the same however it
+  was discovered. `posted_on` is the datePosted day else the listing day,
+  `closes_on` validThrough only, `description` Markdown from the description
+  region only (no scripts, styles or embedded images). `Posting(item)` fallback
+  has `url=item.url`, listing title, location and date, and null
+  requisition/apply/closes/description.
 - Anomaly kinds: `search_failed`, `feed_failed`, `invalid_item`.
 
-## Event contract (v3)
+## Event contract
 
 Wire format is compact single-line JSON without HTML escaping, ending with one
-newline. Key order:
+newline:
 
 ```json
-{
-  "event_id": "06c407b1-248a-4b34-a01d-81f14f465e3f",
-  "detected_at": "2026-12-30T17:17:07.144Z",
-  "source": "rbc",
-  "posting": {
-    "id": "rbc:R-0000195394",
-    "url": "https://jobs.rbc.com/ca/en/job/R-0000195394/Director-Transaction-Services",
-    "canonical_url": "https://jobs.rbc.com/ca/en/job/R-0000195394/Director-Transaction-Services",
-    "apply_url": null,
-    "company": "RBC",
-    "title": "Director, Transaction Services",
-    "locations": [
-      {
-        "label": "TORONTO, Ontario, Canada",
-        "city": "Toronto",
-        "region": "Ontario",
-        "country": "Canada"
-      }
-    ],
-    "work_mode": null,
-    "posted_at": "2026-12-01T00:00:00Z",
-    "closes_at": "2027-01-31T00:00:00Z",
-    "description_text": "Job Description\nLine one\nLine & two",
-    "extra": {},
-    "detail_complete": true
-  }
-}
+{ "event_id": "06c407b1-248a-4b34-a01d-81f14f465e3f", "job": { "schema_version": 1 } }
 ```
 
-- Required keys always present; unknown scalar values are `null`, never empty
-  string or fabricated date. `posting.id` is source-qualified; `url` and
-  `posting.id` are non-null. `company`/`title` are nullable if source omits them.
-- `locations` is always an array (`[]` when unknown); each location has nullable
-  `label`, `city`, `region`, `country`; `label` is the source display string.
-- `work_mode` is `"onsite"|"hybrid"|"remote"|null`; adapters populate only from
-  explicit source data.
-- `detected_at` and posting timestamps are UTC RFC 3339 with `Z`; posting
-  timestamps preserve fractional seconds only when present (`RFC3339Nano`
-  normalized); invalid/missing values → null. Date-only provider values normalize
-  to midnight UTC.
-- `extra` is always a JSON object (`{}` when empty) for provider-specific data;
-  never secrets or instructions.
-- `detail_complete:false` marks the final degraded event after 3 failed detail
-  attempts; `description_text`/`closes_at` are null and fallback list fields are
-  used. No later event updates. `is_repost` is not part of v3.
+`job` is defined by `docs/job.v1.schema.json`, a pinned copy (examples removed)
+of the shared job model. The schema is authoritative for fields and types. Two
+of its patterns use lookahead, which Go's `regexp` package cannot compile.
+
+- Every key is always present; `null` or `[]` means the source did not state it.
+- `job.id` is `provider:board:posting_id` with `%`, `:` and whitespace
+  percent-encoded inside each part.
+- `url` is the canonical public address; `source.url` is the address fetched.
+- `posted_on`/`closes_on` are calendar days as the source wrote them;
+  `closes_on` is the last day an application is accepted. `observed_at` is the
+  UTC instant the record was built.
+- `content_hash` is `sha256:` plus the digest of the RFC 8785 canonical JSON of
+  the record without `content_hash`, `observed_at`, `source.url` and `extra`.
+- Events queued in the outbox by an older release are delivered byte for byte in
+  their old shape (`posting`), so consumers see both during an upgrade.
 
 ## Posting filter
 
@@ -577,9 +577,9 @@ standalone filter is either configured explicitly via `filter_file`, or found
 at startup as `filter.yaml`/`filter.yml` next to the main config file when no
 filter setting is supplied; a discovered file logs `filter_file_discovered` at
 info with its resolved `path` and otherwise behaves exactly like an explicit
-`filter_file`. It is evaluated on the final canonical `event.Posting` candidate after the existing
-enrichment attempts: the enriched posting on success, or the provider
-`Posting(item)` fallback when enrichment fails (with `detail_complete:false`).
+`filter_file`. It is evaluated on the final `event.Job` candidate after the existing
+enrichment attempts: the enriched record on success, or the provider
+`Posting(item)` fallback when enrichment fails (with `status:"unknown"`).
 Filtering never pre-filters `source.Item`, so detail enrichment still runs for
 unseen postings that will be filtered out. An omitted or explicitly empty
 filter matches every posting; an explicitly empty filter also logs
@@ -614,11 +614,13 @@ Evaluation order is include matching followed by exclusion checking:
   over allow).
 - Text matching (`containing`) is Unicode case-insensitive substring via
   `strings.ToLower` only: no regex, no glob, no accent folding, and accepted
-  tokens are not trimmed. `title`, `company`, and `description_text` test that
-  posting field; null never matches.
-- `location` inspects every location and each non-null `label`, `city`, `region`,
-  and `country` subfield independently with the same substring rule; nil or
-  empty locations never match.
+  tokens are not trimmed. `title` tests `job.title`, `company` tests
+  `job.company.name`, and `description_text` tests the Markdown
+  `job.description`; null never matches.
+- `location` inspects every location and each non-null `text`, `address`, `city`,
+  `region`, `postal_code` and `country` subfield independently with the same
+  substring rule; nil or empty locations never match. `region` and `country` are
+  ISO codes; full names match only where `text` carries them.
 - `work_mode` compares the exact enum text against `one_of`; null never matches
   either an include or an exclude condition. Work mode is never inferred from
   description or location. RBC emits `work_mode:null`, so a `work_mode: remote`
@@ -759,7 +761,7 @@ error. Stored sink values are `spool` or `nats`; v3 pending records with sink
   event order from filenames or directory listing.
 - There is no claim, lease, or acknowledgement protocol in the spool. Multiple
   consumers may read the same file; consumers must be idempotent by `event_id`
-  and/or `posting.id`.
+  and/or `job.id`.
 - Consumers treat the spool as read-only. Claiming, checkpoint, and
   acknowledgement state belong in the consumer's own workspace, not in
   `paths.spool_dir`. The daemon does not publish filesystem events or marker
@@ -781,8 +783,8 @@ error. Stored sink values are `spool` or `nats`; v3 pending records with sink
 - Notification content:
   - Posting change (`PostingMessage`): title `New job: <title> at <company>`
     (or fallbacks), body with company/title/location(s)/work mode/dates/URL/
-    posting ID/event ID/detail completeness; tags `briefcase` (+ `warning` when
-    `detail_complete:false`), priority 3, click=posting URL. Description text is
+    `job.id`/event ID/detail completeness; tags `briefcase` (+ `warning` when
+    `status:"unknown"`), priority 3, click=`job.url`. Description text is
     never included.
   - Provider anomaly (`AnomalyMessage`): title `jobs-collector anomaly [source]:
     kind`, body message plus sorted scalar fields, tags `warning`, priority 4.
@@ -990,10 +992,11 @@ degradation overrides success.
    stop emitting, leave remaining items unseen for a later pass, do not advance
    metadata, and log `outbox_full`.
 3. **Emit new posting:** call `Enrich` up to 3 total attempts. On success use
-   enriched posting; on failure log `detail_failed` with attempts/error and use
-   `Posting(item)` fallback; daemon sets `posting.ID` and
-   `posting.DetailComplete`. Evaluate the posting filter on that final canonical
-   posting: a non-match saves seen with `delivery_status:"filtered"` and logs
+   the enriched record; on failure log `detail_failed` with attempts/error and
+   use the `Posting(item)` fallback; without a title, log `invalid_item` and
+   leave the item unseen. The daemon sets `source.posting_id`, `status` and
+   `description_complete`. Evaluate the posting filter on that final
+   record: a non-match saves seen with `delivery_status:"filtered"` and logs
    `event_filtered` without creating event, pending, delivery, or notification.
    For an allowed posting check outbox capacity (if full, leave it unseen and
    interrupt the pass). Then build final event bytes/sha; save seen + pending
@@ -1013,12 +1016,13 @@ degradation overrides success.
 ## Package interfaces
 
 - `internal/config`: `Config`, `Config.FilterFileDiscovered()`, `SourceConfig`, `FilterConfig`, `FilterCondition`, `Load(path) (Config, error)`, `LoadFilterFile(path) (FilterConfig, error)`, defaults and validation.
-- `internal/filter`: `Matcher`, `New(config.FilterConfig)`, `(*Matcher).Matches(event.Posting) bool`.
+- `internal/filter`: `Matcher`, `New(config.FilterConfig)`, `(*Matcher).Matches(event.Job) bool`.
 - `internal/source`: `PostingID`, `SplitID`, `HTTPSettings`, `Item`, `Anomaly`, `Result`, `Provider`.
 - `internal/registry`: `Build(cfg) (map[string]source.Provider, error)`.
-- `internal/event`: `Event`, `Posting`, `Location`, `Marshal`, `NormalizeTimestamp`, `NewUUIDv4`, work-mode constants.
+- `internal/event`: `Event`, `Job` and its parts, `Seal`, `Marshal`, `Day`, `Region`, `Country`, `Text`, `NewUUIDv4`, enum constants.
+- `internal/htmltext`: `Markdown`.
 - `internal/rbc`: `Options`, `Provider`, `NewProvider`, client/parsers, `NormalizeReqID`, `ReqIDFromJobURL`, `ExtractDetail`.
-- `internal/scotiabank`: `Options`, `Provider`, `NewProvider`, `NewClient`, search/feed/detail client methods and parsers, `canonicalJobURL`, `parseLocations`, `plainText`.
+- `internal/scotiabank`: `Options`, `Provider`, `NewProvider`, `NewClient`, search/feed/detail client methods and parsers, `canonicalJobURL`, `parseLocations`.
 - `internal/state`: `Store`, `Open(stateDir)`, `State()`, `Save()`, `Close()`, `State`, `SeenEntry`, `PendingDelivery`, `Meta`, `ProviderMeta`.
 - `internal/deliver`: `WriteAtomic(dir, name, data)`, `Hook(ctx, argv, timeout, stateDir, eventID, path, sha)`, `Alert(ctx, argv, timeout, kind, message)`.
 - `internal/natsdeliver`: `Options`, `Publisher`, `New(opts)`, `Publish(ctx, subject, msgID, payload)`, `Connected()`, `Close()`.

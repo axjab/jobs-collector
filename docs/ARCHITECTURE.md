@@ -23,7 +23,7 @@ upstream job sites
 | --- | --- | --- |
 | Upstream sources | External | RBC jobs site and Scotiabank jobs site expose search/feed listings and detail pages over HTTP. |
 | Adapters | `jobs-collector` binary | Each adapter fetches its provider's pages, parses provider-native IDs and returns postings plus bounded detail enrichment. |
-| Daemon core | `jobs-collector` binary | Normalizes postings to `<source>:<external-id>`, deduplicates against `state.json`, enriches details (up to 3 attempts), and builds one immutable event per new canonical posting. |
+| Daemon core | `jobs-collector` binary | Normalizes postings to `<source>:<external-id>`, deduplicates against `state.json`, enriches details (up to 3 attempts), and builds one immutable event per new posting, carrying a job record (`docs/job.v1.schema.json`). |
 | Posting filter | `jobs-collector` binary | Applies include/exclude rules; an omitted filter matches all. A standalone `filter_file` hot-reloads at pass boundaries. Disallowed postings are recorded once as filtered and produce no event. |
 | Sinks | Host-local spool / external NATS | One active sink per run: local spool files by default, or NATS JetStream when configured. |
 

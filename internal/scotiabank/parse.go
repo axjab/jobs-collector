@@ -9,20 +9,27 @@ import (
 	"regexp"
 	"strings"
 
+	"jobscollector/internal/htmltext"
 	"jobscollector/internal/source"
 )
 
 var (
-	tableTagRE   = regexp.MustCompile(`(?is)</?table\b[^>]*>`)
-	trRE         = regexp.MustCompile(`(?is)<tr\b[^>]*>(.*?)</tr\s*>`)
-	anchorRE     = regexp.MustCompile(`(?is)<a\b([^>]*)>(.*?)</a\s*>`)
-	anchorOpenRE = regexp.MustCompile(`(?is)<a\b([^>]*)>`)
-	tdRE         = regexp.MustCompile(`(?is)<td\b([^>]*)>(.*?)</td\s*>`)
-	spanRE       = regexp.MustCompile(`(?is)<span\b([^>]*)>(.*?)</span\s*>`)
-	spanTagRE    = regexp.MustCompile(`(?is)</?span\b[^>]*>`)
-	metaTagRE    = regexp.MustCompile(`(?is)<meta\b([^>]*)>`)
-	h1RE         = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1\s*>`)
-	attrRE       = regexp.MustCompile("(?s)([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))")
+	tableTagRE    = regexp.MustCompile(`(?is)</?table\b[^>]*>`)
+	trRE          = regexp.MustCompile(`(?is)<tr\b[^>]*>(.*?)</tr\s*>`)
+	anchorRE      = regexp.MustCompile(`(?is)<a\b([^>]*)>(.*?)</a\s*>`)
+	tdRE          = regexp.MustCompile(`(?is)<td\b([^>]*)>(.*?)</td\s*>`)
+	spanRE        = regexp.MustCompile(`(?is)<span\b([^>]*)>(.*?)</span\s*>`)
+	spanTagRE     = regexp.MustCompile(`(?is)</?span\b[^>]*>`)
+	metaTagRE     = regexp.MustCompile(`(?is)<meta\b([^>]*)>`)
+	linkTagRE     = regexp.MustCompile(`(?is)<link\b([^>]*)>`)
+	h1RE          = regexp.MustCompile(`(?is)<h1\b[^>]*>(.*?)</h1\s*>`)
+	attrRE        = regexp.MustCompile("(?s)([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))")
+	titlePrefixRE = regexp.MustCompile(`(?i)^title:\s*`)
+	ssoURLRE      = regexp.MustCompile(`(?i)\b['"]?ssoUrl['"]?\s*:\s*['"]([^'"]+)['"]`)
+	ssoCompanyRE  = regexp.MustCompile(`(?i)\b['"]?ssoCompanyId['"]?\s*:\s*['"]([^'"]+)['"]`)
+	internalIDRE  = regexp.MustCompile(`(?i)\b['"]?internalId['"]?\s*:\s*['"](\d+)(?:-[^'"]*)?['"]`)
+	requisitionRE = regexp.MustCompile(`(?i)\bRequisition ID:\s*(\d{1,20})\b`)
+	atsCompanyRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 )
 
 func parseAttrs(raw string) map[string]string {
@@ -289,14 +296,17 @@ func readSimpleElement(dec *xml.Decoder, start xml.StartElement) (string, error)
 
 type detailData struct {
 	Title              string
-	DescriptionText    *string
+	Description        *string
 	AddressLocality    string
 	AddressRegion      string
 	AddressCountry     string
+	PostalCode         string
 	DatePosted         string
 	HiringOrganization string
 	ValidThrough       string
-	ApplyURL           *string
+	CanonicalURL       *string
+	RequisitionID      string
+	ATSURL             *string
 }
 
 func parseDetail(body []byte, base *url.URL) (detailData, error) {
@@ -310,17 +320,119 @@ func parseDetail(body []byte, base *url.URL) (detailData, error) {
 		return detailData{}, err
 	}
 	meta := parseMetaItemprops(s)
+	reqID := extractRequisitionID(s, desc)
 	return detailData{
-		Title:              cleanText(h1[1]),
-		DescriptionText:    desc,
+		Title:              extractDetailTitle(h1[1]),
+		Description:        desc,
 		AddressLocality:    meta["addresslocality"],
 		AddressRegion:      meta["addressregion"],
 		AddressCountry:     meta["addresscountry"],
+		PostalCode:         meta["postalcode"],
 		DatePosted:         meta["dateposted"],
 		HiringOrganization: meta["hiringorganization"],
 		ValidThrough:       meta["validthrough"],
-		ApplyURL:           extractApplyURL(s, base),
+		CanonicalURL:       extractCanonicalURL(s, base),
+		RequisitionID:      reqID,
+		ATSURL:             buildATSURL(s, reqID),
 	}, nil
+}
+
+// extractDetailTitle prefers the explicit itemprop="title" node inside the
+// detail heading, drops site layout label spans ("Title:"), and strips a
+// leading label if the markup did not expose it as a separate element.
+func extractDetailTitle(inner string) string {
+	for _, m := range spanRE.FindAllStringSubmatch(inner, -1) {
+		attrs := parseAttrs(m[1])
+		if !strings.EqualFold(strings.TrimSpace(attrs["itemprop"]), "title") {
+			continue
+		}
+		if title := cleanDetailTitle(m[2]); title != "" {
+			return title
+		}
+	}
+	stripped := spanRE.ReplaceAllStringFunc(inner, func(tag string) string {
+		m := spanRE.FindStringSubmatch(tag)
+		if m != nil && hasClass(parseAttrs(m[1]), "joblayouttoken-label") {
+			return ""
+		}
+		return tag
+	})
+	return cleanDetailTitle(stripped)
+}
+
+func cleanDetailTitle(raw string) string {
+	title := cleanText(raw)
+	if loc := titlePrefixRE.FindStringIndex(title); loc != nil && loc[0] == 0 {
+		title = strings.TrimSpace(title[loc[1]:])
+	}
+	return title
+}
+
+func extractCanonicalURL(body string, base *url.URL) *string {
+	for _, m := range linkTagRE.FindAllStringSubmatch(body, -1) {
+		attrs := parseAttrs(m[1])
+		if !hasRelToken(attrs["rel"], "canonical") {
+			continue
+		}
+		if _, absURL, ok := canonicalJobURL(base, attrs["href"]); ok {
+			return new(absURL)
+		}
+	}
+	return nil
+}
+
+func hasRelToken(raw, want string) bool {
+	for _, token := range strings.Fields(strings.ToLower(raw)) {
+		if token == want {
+			return true
+		}
+	}
+	return false
+}
+
+func extractRequisitionID(body string, desc *string) string {
+	if desc != nil {
+		if m := requisitionRE.FindStringSubmatch(*desc); m != nil {
+			return m[1]
+		}
+	}
+	if m := internalIDRE.FindStringSubmatch(body); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+func buildATSURL(body, reqID string) *string {
+	if reqID == "" {
+		return nil
+	}
+	ssoMatch := ssoURLRE.FindStringSubmatch(body)
+	companyMatch := ssoCompanyRE.FindStringSubmatch(body)
+	if ssoMatch == nil || companyMatch == nil {
+		return nil
+	}
+	rawSSO := strings.TrimSpace(html.UnescapeString(ssoMatch[1]))
+	company := strings.TrimSpace(companyMatch[1])
+	if !atsCompanyRE.MatchString(company) {
+		return nil
+	}
+	u, err := url.Parse(rawSSO)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Opaque != "" ||
+		u.Host == "" || u.Hostname() == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	if !(strings.HasSuffix(host, ".sapsf.com") ||
+		strings.HasSuffix(host, ".sapsf.eu") ||
+		strings.HasSuffix(host, ".successfactors.com") ||
+		strings.HasSuffix(host, ".successfactors.eu")) {
+		return nil
+	}
+	origin := strings.TrimRight(u.Scheme+"://"+u.Host+u.EscapedPath(), "/")
+	ats := origin + "/careers?company=" + url.QueryEscape(company) +
+		"&career_ns=job_application&career_job_req_id=" + url.QueryEscape(reqID)
+	return &ats
 }
 
 func parseMetaItemprops(body string) map[string]string {
@@ -368,7 +480,7 @@ func extractDescription(body string) (*string, error) {
 				depth--
 				if depth == 0 {
 					region := body[restStart:inner[0]]
-					return plainText(region), nil
+					return htmltext.Markdown(region), nil
 				}
 				continue
 			}
@@ -379,15 +491,4 @@ func extractDescription(body string) (*string, error) {
 		return nil, fmt.Errorf("%w: detail description span unclosed", ErrBadResponse)
 	}
 	return nil, fmt.Errorf("%w: detail description missing", ErrBadResponse)
-}
-
-func extractApplyURL(body string, base *url.URL) *string {
-	for _, m := range anchorOpenRE.FindAllStringSubmatch(body, -1) {
-		attrs := parseAttrs(m[1])
-		if !hasClass(attrs, "dialogApplyBtn") {
-			continue
-		}
-		return resolveApplyURL(base, attrs["href"])
-	}
-	return nil
 }

@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"jobscollector/internal/event"
 	"jobscollector/internal/source"
 )
 
@@ -63,94 +62,6 @@ func isNumericID(s string) bool {
 	return true
 }
 
-func resolveApplyURL(base *url.URL, raw string) *string {
-	if base == nil || base.Host == "" {
-		return nil
-	}
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return nil
-	}
-	if u.Opaque != "" {
-		return nil
-	}
-	resolved := base.ResolveReference(u)
-	if resolved.Scheme == "" || resolved.Host == "" {
-		return nil
-	}
-	scheme := strings.ToLower(resolved.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return nil
-	}
-	if !strings.EqualFold(resolved.Host, base.Host) {
-		return nil
-	}
-	if resolved.User != nil {
-		return nil
-	}
-	out := resolved.String()
-	return &out
-}
-
-// parseLocations converts a Scotiabank display location into structured
-// locations. The full trimmed label is retained; the first three comma
-// separated parts populate city, region, and country when present. Source
-// abbreviations and codes are preserved without normalization.
-func parseLocations(label string) []event.Location {
-	out := []event.Location{}
-	label = strings.TrimSpace(label)
-	if label == "" {
-		return out
-	}
-	loc := event.Location{Label: new(label)}
-	parts := strings.Split(label, ",")
-	if len(parts) >= 1 {
-		if s := strings.TrimSpace(parts[0]); s != "" {
-			loc.City = new(s)
-		}
-	}
-	if len(parts) >= 2 {
-		if s := strings.TrimSpace(parts[1]); s != "" {
-			loc.Region = new(s)
-		}
-	}
-	if len(parts) >= 3 {
-		if s := strings.TrimSpace(parts[2]); s != "" {
-			loc.Country = new(s)
-		}
-	}
-	out = append(out, loc)
-	return out
-}
-
-func detailLocations(listingLabel string, d detailData) []event.Location {
-	listing := parseLocations(listingLabel)
-	locality := strings.TrimSpace(d.AddressLocality)
-	region := strings.TrimSpace(d.AddressRegion)
-	country := strings.TrimSpace(d.AddressCountry)
-	if locality == "" && region == "" && country == "" {
-		return listing
-	}
-	loc := event.Location{}
-	if len(listing) > 0 {
-		loc.Label = listing[0].Label
-	}
-	if locality != "" {
-		loc.City = new(locality)
-	}
-	if region != "" {
-		loc.Region = new(region)
-	}
-	if country != "" {
-		loc.Country = new(country)
-	}
-	return []event.Location{loc}
-}
-
 func sortDedupItems(items []source.Item) []source.Item {
 	seen := make(map[string]struct{}, len(items))
 	out := make([]source.Item, 0, len(items))
@@ -174,37 +85,7 @@ var (
 	brRE          = regexp.MustCompile(`(?i)<br\s*/?>`)
 	blockCloseRE  = regexp.MustCompile(`(?i)</(?:p|div|li|h[1-6]|tr)\s*>`)
 	tagRE         = regexp.MustCompile(`(?s)<[^>]*>`)
-	hspaceRE      = regexp.MustCompile(`[ \t]+`)
 )
-
-// plainText converts detail HTML to normalized plain text. Returns nil when
-// the result is empty.
-func plainText(raw string) *string {
-	s := scriptStyleRE.ReplaceAllString(raw, "")
-	s = styleRE.ReplaceAllString(s, "")
-	s = brRE.ReplaceAllString(s, "\n")
-	s = blockCloseRE.ReplaceAllString(s, "\n")
-	s = tagRE.ReplaceAllString(s, "")
-	s = html.UnescapeString(s)
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "\n")
-
-	lines := strings.Split(s, "\n")
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		line = strings.ReplaceAll(line, "\u00a0", " ")
-		line = hspaceRE.ReplaceAllString(line, " ")
-		line = strings.Trim(line, " \t")
-		if line != "" {
-			out = append(out, line)
-		}
-	}
-	result := strings.Join(out, "\n")
-	if result == "" {
-		return nil
-	}
-	return new(result)
-}
 
 // cleanText strips tags and entities and collapses all whitespace to single
 // spaces, returning a single-line heading/title value.

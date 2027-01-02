@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"regexp"
 	"strings"
@@ -60,6 +61,42 @@ type DetailJob struct {
 	PostedAt       string
 	PostingEndDate string
 	Description    string
+	CanonicalURL   string // the page's rel=canonical href, unvalidated
+	ApplyURL       string
+	Type           string // "Full time" or "Part time"
+	JobType        string // "Regular", "Temporary", ...
+	WorkerSubType  string
+	WorkerType     string // "Employee", ...
+	WorkHours      string
+	Locations      []DetailLocation
+}
+
+// DetailLocation is one entry of the job's location list.
+type DetailLocation struct {
+	Text       string
+	Address    string
+	City       string
+	PostalCode string
+	Country    string
+	StateCode  string
+}
+
+var (
+	linkTagRE   = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	canonicalRE = regexp.MustCompile(`(?i)\brel\s*=\s*["']canonical["']`)
+	hrefRE      = regexp.MustCompile(`(?i)\bhref\s*=\s*["']([^"']*)["']`)
+)
+
+func canonicalHref(body []byte) string {
+	for _, tag := range linkTagRE.FindAll(body, -1) {
+		if !canonicalRE.Match(tag) {
+			continue
+		}
+		if m := hrefRE.FindSubmatch(tag); m != nil {
+			return html.UnescapeString(string(m[1]))
+		}
+	}
+	return ""
 }
 
 // ExtractDetail finds the first JSON value after `phApp.ddo =` in a detail
@@ -101,6 +138,22 @@ func ExtractDetail(body []byte) (DetailJob, error) {
 		PostedDate       string `json:"postedDate"`
 		PostingEndDate   string `json:"postingEndDate"`
 		Description      string `json:"description"`
+		ApplyURL         string `json:"applyUrl"`
+		Type             string `json:"type"`
+		JobType          string `json:"jobType"`
+		WorkerSubType    string `json:"workerSubType"`
+		WorkerType       string `json:"workerTypeDes"`
+		WorkHours        string `json:"workHours"`
+		MultiLocation    []struct {
+			Location   string `json:"location"`
+			Address    string `json:"address"`
+			City       string `json:"city"`
+			PostalCode string `json:"postalCode"`
+			Country    string `json:"country"`
+		} `json:"multi_location"`
+		Standardised []struct {
+			StateCode string `json:"standardisedStateCode"`
+		} `json:"standardised_multi_location"`
 	}
 	if err := json.Unmarshal(raw, &job); err != nil {
 		return DetailJob{}, fmt.Errorf("detail: parse job: %w", err)
@@ -119,6 +172,15 @@ func ExtractDetail(body []byte) (DetailJob, error) {
 	if loc == "" {
 		loc = job.CityStateCountry
 	}
+	locations := make([]DetailLocation, 0, len(job.MultiLocation))
+	for i, l := range job.MultiLocation {
+		d := DetailLocation{Text: l.Location, Address: l.Address, City: l.City, PostalCode: l.PostalCode, Country: l.Country}
+		// The standardised list parallels multi_location entry for entry.
+		if len(job.Standardised) == len(job.MultiLocation) {
+			d.StateCode = job.Standardised[i].StateCode
+		}
+		locations = append(locations, d)
+	}
 	return DetailJob{
 		ReqID:          reqID,
 		Title:          job.Title,
@@ -126,5 +188,13 @@ func ExtractDetail(body []byte) (DetailJob, error) {
 		PostedAt:       job.PostedDate,
 		PostingEndDate: job.PostingEndDate,
 		Description:    job.Description,
+		CanonicalURL:   canonicalHref(body),
+		ApplyURL:       job.ApplyURL,
+		Type:           job.Type,
+		JobType:        job.JobType,
+		WorkerSubType:  job.WorkerSubType,
+		WorkerType:     job.WorkerType,
+		WorkHours:      job.WorkHours,
+		Locations:      locations,
 	}, nil
 }

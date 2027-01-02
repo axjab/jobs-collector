@@ -103,21 +103,18 @@ func TestPostingMessage(t *testing.T) {
 	company := "RBC"
 	label := "TORONTO, Ontario, Canada"
 	city := "Toronto"
-	posted := "2026-12-01T00:00:00Z"
+	posted := "2026-12-01"
 	url := "https://jobs.rbc.com/ca/en/job/R-0000195394/Role"
 	e := event.Event{
-		EventID:    "06c407b1-248a-4b34-a01d-81f14f465e3f",
-		DetectedAt: "2026-12-30T17:17:07.144Z",
-		Source:     "rbc",
-		Posting: event.Posting{
-			ID:             "rbc:R-0000195394",
-			URL:            url,
-			Company:        &company,
-			Title:          &title,
-			Locations:      []event.Location{{Label: &label, City: &city}},
-			PostedAt:       &posted,
-			Extra:          map[string]any{},
-			DetailComplete: true,
+		EventID: "06c407b1-248a-4b34-a01d-81f14f465e3f",
+		Job: event.Job{
+			ID:                  "phenom:jobs.rbc.com:R-0000195394",
+			URL:                 url,
+			Company:             event.Company{Name: &company},
+			Title:               title,
+			Locations:           []event.Location{{Text: label, City: &city}},
+			PostedOn:            &posted,
+			DescriptionComplete: true,
 		},
 	}
 	msg := PostingMessage(e)
@@ -128,9 +125,9 @@ func TestPostingMessage(t *testing.T) {
 		"Company: RBC",
 		"Title: Director, Transaction Services",
 		"Location: TORONTO, Ontario, Canada",
-		"Posted: 2026-12-01T00:00:00Z",
+		"Posted: 2026-12-01",
 		"URL: " + url,
-		"Posting ID: rbc:R-0000195394",
+		"Posting ID: phenom:jobs.rbc.com:R-0000195394",
 		"Event ID: 06c407b1-248a-4b34-a01d-81f14f465e3f",
 		"Detail: complete",
 	} {
@@ -146,8 +143,8 @@ func TestPostingMessage(t *testing.T) {
 	}
 
 	degraded := e
-	degraded.Posting.DetailComplete = false
-	degraded.Posting.ClosesAt = nil
+	degraded.Job.Status = event.StatusUnknown
+	degraded.Job.ClosesOn = nil
 	dmsg := PostingMessage(degraded)
 	if !strings.Contains(dmsg.Body, "Detail: unavailable") || !strings.Contains(strings.Join(dmsg.Tags, ","), "warning") {
 		t.Fatalf("degraded message = %+v", dmsg)

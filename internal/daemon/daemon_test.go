@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -552,21 +553,17 @@ func TestFastPassEmitsOnce(t *testing.T) {
 		if e.EventID+".json" != filepath.Base(files[0]) {
 			t.Fatalf("event id %q does not match file %q", e.EventID, files[0])
 		}
-		if e.DetectedAt != formatTime(clock.Now()) || e.Source != "rbc" {
+		if e.Job.ObservedAt != formatTime(clock.Now()) {
 			t.Fatalf("event envelope = %+v", e)
 		}
-		if e.Posting.ID != "rbc:R-0000195394" ||
-			e.Posting.URL != srv.URL+"/ca/en/job/R-0000195394/Director-Transaction-Services" ||
-			e.Posting.CanonicalURL == nil || *e.Posting.CanonicalURL != e.Posting.URL ||
-			e.Posting.Company == nil || *e.Posting.Company != "RBC" ||
-			e.Posting.Title == nil || *e.Posting.Title != "Director, Transaction Services" ||
-			len(e.Posting.Locations) != 1 || e.Posting.Locations[0].Label == nil || *e.Posting.Locations[0].Label != "TORONTO, Ontario, Canada" ||
-			e.Posting.Locations[0].City == nil || *e.Posting.Locations[0].City != "Toronto" ||
-			e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-01T00:00:00Z" ||
-			e.Posting.ClosesAt == nil || *e.Posting.ClosesAt != "2027-01-31T00:00:00Z" ||
-			e.Posting.DescriptionText == nil || *e.Posting.DescriptionText != "Job Description" ||
-			!e.Posting.DetailComplete {
-			t.Fatalf("posting = %+v", e.Posting)
+		j := e.Job
+		if j.ID != rbcJobID(t, srv.URL, "R-0000195394") ||
+			j.URL != srv.URL+"/ca/en/job/R-0000195394/Director-Transaction-Services" ||
+			*j.Company.Name != "RBC" || j.Title != "Director, Transaction Services" ||
+			len(j.Locations) != 1 || j.Locations[0].Text != "TORONTO, Ontario, Canada" || *j.Locations[0].City != "Toronto" ||
+			*j.PostedOn != "2026-12-01" || *j.ClosesOn != "2027-01-31" ||
+			*j.Description != "Job Description" || !j.DescriptionComplete || j.Status != event.StatusOpen {
+			t.Fatalf("job = %+v", j)
 		}
 		calls := readHookCalls(t, hookLog)
 		if len(calls) != 1 {
@@ -675,14 +672,13 @@ func TestSitemapDiscoversNew(t *testing.T) {
 	if err := json.Unmarshal(data, &e); err != nil {
 		t.Fatal(err)
 	}
-	if e.Posting.ID != "rbc:R-0000195394" || e.Source != "rbc" ||
-		e.Posting.Title == nil || *e.Posting.Title != "Director, Transaction Services" ||
-		len(e.Posting.Locations) != 1 || e.Posting.Locations[0].Label == nil || *e.Posting.Locations[0].Label != "TORONTO, Ontario, Canada" ||
-		e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-01T00:00:00Z" ||
-		e.Posting.ClosesAt == nil || *e.Posting.ClosesAt != "2027-01-31T00:00:00Z" ||
-		e.Posting.DescriptionText == nil || *e.Posting.DescriptionText != "Job Description\nLine one\nLine & two" ||
-		!e.Posting.DetailComplete {
-		t.Fatalf("posting = %+v", e.Posting)
+	j := e.Job
+	if j.Source.PostingID != "R-0000195394" || j.Source.Provider != "phenom" ||
+		j.Title != "Director, Transaction Services" ||
+		len(j.Locations) != 1 || j.Locations[0].Text != "TORONTO, Ontario, Canada" ||
+		*j.PostedOn != "2026-12-01" || *j.ClosesOn != "2027-01-31" ||
+		*j.Description != "Job Description\n\nLine one\nLine & two" || !j.DescriptionComplete {
+		t.Fatalf("job = %+v", j)
 	}
 	st := readStateFile(t, cfg)
 	se := st.Seen["rbc:R-0000195394"]
@@ -988,19 +984,19 @@ func TestDetailFailureEmitsFinalDegradedEvent(t *testing.T) {
 	if err := json.Unmarshal(oldBytes, &oldEvent); err != nil {
 		t.Fatal(err)
 	}
-	if oldEvent.Source != "rbc" || oldEvent.Posting.ID != "rbc:R-0000195394" {
+	if oldEvent.Job.Source.PostingID != "R-0000195394" {
 		t.Fatalf("detail failure envelope = %+v", oldEvent)
 	}
 	if detailRequests.Load() != 3 {
 		t.Fatalf("detail requests = %d, want 3", detailRequests.Load())
 	}
-	if oldEvent.Posting.DescriptionText != nil || oldEvent.Posting.ClosesAt != nil || oldEvent.Posting.DetailComplete {
-		t.Fatalf("detail failure posting should be incomplete with nulls: %+v", oldEvent.Posting)
+	if oldEvent.Job.Description != nil || oldEvent.Job.ClosesOn != nil || oldEvent.Job.DescriptionComplete || oldEvent.Job.Status != event.StatusUnknown {
+		t.Fatalf("detail failure posting should be incomplete with nulls: %+v", oldEvent.Job)
 	}
-	if oldEvent.Posting.Title == nil || *oldEvent.Posting.Title != "Director, Transaction Services" ||
-		len(oldEvent.Posting.Locations) != 1 || oldEvent.Posting.Locations[0].Label == nil || *oldEvent.Posting.Locations[0].Label != "TORONTO, Ontario, Canada" ||
-		oldEvent.Posting.PostedAt == nil || *oldEvent.Posting.PostedAt != "2026-12-01T00:00:00Z" {
-		t.Fatalf("fallback fields = %+v", oldEvent.Posting)
+	if oldEvent.Job.Title != "Director, Transaction Services" ||
+		len(oldEvent.Job.Locations) != 1 || oldEvent.Job.Locations[0].Text != "TORONTO, Ontario, Canada" ||
+		oldEvent.Job.PostedOn == nil || *oldEvent.Job.PostedOn != "2026-12-01" {
+		t.Fatalf("fallback fields = %+v", oldEvent.Job)
 	}
 	oldEventID := oldEvent.EventID
 	st := readStateFile(t, cfg)
@@ -1147,6 +1143,7 @@ func TestPendingRecreatesMissingFile(t *testing.T) {
 	hookScript, _, hookLog, _ := makeHookScripts(t)
 	cfg.Delivery.Hook.Cmd = []string{hookScript}
 	eventID := "5f0c8c2e-0b1d-4f3e-9c5a-2b7d1a6e8f43"
+	// An event queued by a v3 daemon is delivered byte for byte after upgrade.
 	payload := `{"event_id":"` + eventID + `","detected_at":"2026-12-29T21:00:00.000Z","source":"rbc","posting":{"id":"rbc:R-0000195394","url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","canonical_url":"https://jobs.rbc.com/ca/en/job/R-0000195394/Job","apply_url":null,"company":"RBC","title":"Title","locations":[{"label":"Loc","city":null,"region":null,"country":null}],"work_mode":null,"posted_at":null,"closes_at":null,"description_text":null,"extra":{},"detail_complete":true}}` + "\n"
 	sum := sha256Hex([]byte(payload))
 	nowStr := formatTime(clock.Now())
@@ -1343,10 +1340,11 @@ func readSpoolEvents(t *testing.T, cfg config.Config) []event.Event {
 }
 
 type fakeProvider struct {
+	board       string
 	items       []source.Item
 	anomalies   []source.Anomaly
 	enrichCalls int
-	enrichFunc  func(source.Item) (event.Posting, error)
+	enrichFunc  func(source.Item) (event.Job, error)
 }
 
 func (f *fakeProvider) Fast(context.Context) source.Result {
@@ -1368,41 +1366,33 @@ func (f *fakeProvider) Full(context.Context) source.Result {
 	}
 }
 
-func (f *fakeProvider) Posting(item source.Item) event.Posting {
-	p := event.Posting{
-		ID:      "bogus:posting",
-		URL:     "https://example.test/job/" + item.ExternalID,
-		Company: new("ACME"),
-		Extra:   map[string]any{},
+func (f *fakeProvider) job(item source.Item, url string) event.Job {
+	board := f.board
+	if board == "" {
+		board = "board"
 	}
-	if item.Title != "" {
-		p.Title = new(item.Title)
+	j := event.Job{
+		Source:  event.Source{Provider: "fake", Board: board, PostingID: "bogus", URL: url},
+		URL:     url,
+		Title:   item.Title,
+		Company: event.Company{Name: new("ACME")},
 	}
 	if item.Location != "" {
-		p.Locations = []event.Location{{Label: new(item.Location)}}
+		j.Locations = []event.Location{{Text: item.Location}}
 	}
-	return p
+	return j
 }
 
-func (f *fakeProvider) Enrich(_ context.Context, item source.Item) (event.Posting, error) {
+func (f *fakeProvider) Posting(item source.Item) event.Job {
+	return f.job(item, "https://example.test/job/"+item.ExternalID)
+}
+
+func (f *fakeProvider) Enrich(_ context.Context, item source.Item) (event.Job, error) {
 	f.enrichCalls++
 	if f.enrichFunc != nil {
 		return f.enrichFunc(item)
 	}
-	p := event.Posting{
-		ID:             "bogus:enrich",
-		URL:            item.URL,
-		Company:        new("ACME"),
-		Extra:          map[string]any{},
-		DetailComplete: true,
-	}
-	if item.Title != "" {
-		p.Title = new(item.Title)
-	}
-	if item.Location != "" {
-		p.Locations = []event.Location{{Label: new(item.Location)}}
-	}
-	return p, nil
+	return f.job(item, item.URL), nil
 }
 
 func fakeSources(ids ...string) []config.SourceConfig {
@@ -1420,8 +1410,8 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	cfg.Polling.BackfillEmit = true
 	hookScript, _, hookLog, _ := makeHookScripts(t)
 	cfg.Delivery.Hook.Cmd = []string{hookScript}
-	alpha := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
-	beta := &fakeProvider{items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
+	alpha := &fakeProvider{board: "alpha", items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
+	beta := &fakeProvider{board: "beta", items: []source.Item{{ExternalID: "42", URL: "https://example.test/job/42", Title: "Role 42"}}}
 	providers := map[string]source.Provider{"alpha": alpha, "beta": beta}
 
 	runProvidersCycle(t, cfg, providers, true, true, clock)
@@ -1429,14 +1419,14 @@ func TestProviderScopedIDsAndEmitOnce(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("events = %d, want 2: %+v", len(events), events)
 	}
-	got := map[string]string{}
+	got := map[string]bool{}
 	for _, e := range events {
-		got[e.Posting.ID] = e.Source
-		if e.Posting.Title == nil || *e.Posting.Title != "Role 42" {
-			t.Fatalf("posting title = %v", e.Posting.Title)
+		got[e.Job.ID] = true
+		if e.Job.Title != "Role 42" {
+			t.Fatalf("job title = %q", e.Job.Title)
 		}
 	}
-	if len(got) != 2 || got["alpha:42"] != "alpha" || got["beta:42"] != "beta" {
+	if len(got) != 2 || !got["fake:alpha:42"] || !got["fake:beta:42"] {
 		t.Fatalf("event identities = %v", got)
 	}
 	st := readStateFile(t, cfg)
@@ -1514,7 +1504,7 @@ func TestProviderBackfillIndependent(t *testing.T) {
 	clock.Advance(time.Minute)
 	runProvidersCycle(t, cfg, providers, true, false, clock)
 	events := readSpoolEvents(t, cfg)
-	if len(events) != 1 || events[0].Source != "beta" || events[0].Posting.ID != "beta:43" {
+	if len(events) != 1 || events[0].Job.ID != "fake:board:43" {
 		t.Fatalf("second cycle events = %+v", events)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
@@ -1596,7 +1586,7 @@ func TestProviderInvalidItemSkipped(t *testing.T) {
 
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
 	events := readSpoolEvents(t, cfg)
-	if len(events) != 1 || events[0].Posting.ID != "alpha:7" || events[0].Source != "alpha" {
+	if len(events) != 1 || events[0].Job.ID != "fake:board:7" {
 		t.Fatalf("events = %+v", events)
 	}
 	if got := len(readHookCalls(t, hookLog)); got != 1 {
@@ -1690,26 +1680,20 @@ func TestScotiabankSourceEndToEnd(t *testing.T) {
 	}
 	e := events[0]
 	url := srv.URL + "/job/Example-Job/123456789/"
-	if e.Source != "scotiabank" || e.Posting.ID != "scotiabank:123456789" ||
-		e.Posting.URL != url || e.Posting.CanonicalURL == nil || *e.Posting.CanonicalURL != url {
-		t.Fatalf("event identity = %+v", e)
+	j := e.Job
+	if j.Source.Provider != "successfactors" || j.Source.PostingID != "123456789" || j.URL != url {
+		t.Fatalf("job identity = %+v", j)
 	}
-	if e.Posting.Company == nil || *e.Posting.Company != "Scotiabank" ||
-		e.Posting.Title == nil || *e.Posting.Title != "Example Job" {
-		t.Fatalf("event company/title = %+v", e.Posting)
+	if *j.Company.Name != "Scotiabank" || j.Title != "Example Job" {
+		t.Fatalf("job company/title = %+v", j)
 	}
-	if len(e.Posting.Locations) != 1 || e.Posting.Locations[0].Label == nil || *e.Posting.Locations[0].Label != "Toronto, ON, CA, M5H 1H1" ||
-		e.Posting.Locations[0].City == nil || *e.Posting.Locations[0].City != "Toronto" ||
-		e.Posting.Locations[0].Region == nil || *e.Posting.Locations[0].Region != "ON" ||
-		e.Posting.Locations[0].Country == nil || *e.Posting.Locations[0].Country != "CA" {
-		t.Fatalf("event locations = %+v", e.Posting.Locations)
+	if len(j.Locations) != 1 || j.Locations[0].Text != "Toronto, ON, CA" || *j.Locations[0].City != "Toronto" ||
+		*j.Locations[0].Region != "ON" || *j.Locations[0].Country != "CA" {
+		t.Fatalf("job locations = %+v", j.Locations)
 	}
-	if e.Posting.ApplyURL == nil || *e.Posting.ApplyURL != srv.URL+"/apply/123456789" ||
-		e.Posting.PostedAt == nil || *e.Posting.PostedAt != "2026-12-03T02:00:00Z" ||
-		e.Posting.ClosesAt != nil || e.Posting.WorkMode != nil ||
-		e.Posting.DescriptionText == nil || *e.Posting.DescriptionText != "Example & Description" ||
-		e.Posting.Extra == nil || len(e.Posting.Extra) != 0 || !e.Posting.DetailComplete {
-		t.Fatalf("event posting = %+v", e.Posting)
+	if j.ApplyURL != nil || j.PostedOn == nil || *j.PostedOn != "2026-12-03" || j.ClosesOn != nil || j.WorkMode != nil ||
+		j.Description == nil || *j.Description != "Example & Description" || !j.DescriptionComplete || len(j.Extra) != 0 {
+		t.Fatalf("job = %+v", j)
 	}
 	calls := readHookCalls(t, hookLog)
 	if len(calls) != 1 || calls[0].EventID != e.EventID {
@@ -1763,4 +1747,14 @@ func TestUnknownSourceTypeLeavesNoDirectories(t *testing.T) {
 	if _, err := os.Stat(cfg.Paths.SpoolDir); !os.IsNotExist(err) {
 		t.Fatalf("spool dir should not be created: %v", err)
 	}
+}
+
+// rbcJobID is the record id of an RBC posting served by a test server.
+func rbcJobID(t *testing.T, baseURL, reqID string) string {
+	t.Helper()
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "phenom:" + strings.ReplaceAll(u.Host, ":", "%3A") + ":" + reqID
 }

@@ -193,21 +193,23 @@ func (r *runner) targetedPass(ctx context.Context, target targetedPosting) error
 	case emitBlocked:
 		fields["outbox_full"] = true
 		r.noteOutboxBlocked()
+	case emitSkipped:
+		fields["skipped"] = true
 	}
 	logPass()
 	return nil
 }
 
-func (r *runner) logFilterEvaluation(sourceID string, posting event.Posting, explanation filter.Explanation) {
+func (r *runner) logFilterEvaluation(sourceID, postingID string, posting event.Job, detailOK bool, explanation filter.Explanation) {
 	r.log("info", "filter_evaluation", "targeted posting filter evaluated", map[string]any{
 		"source":          sourceID,
-		"posting_id":      posting.ID,
+		"posting_id":      postingID,
 		"url":             posting.URL,
 		"title":           posting.Title,
-		"company":         posting.Company,
+		"company":         posting.Company.Name,
 		"locations":       posting.Locations,
 		"work_mode":       posting.WorkMode,
-		"detail_complete": posting.DetailComplete,
+		"detail_complete": detailOK,
 		"filter":          explanation,
 	})
 }

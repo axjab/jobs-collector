@@ -87,8 +87,8 @@ func TestFilterReloadAtPassBoundary(t *testing.T) {
 	if err := r.fastPass(ctx, "alpha"); err != nil {
 		t.Fatalf("first fastPass: %v", err)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "alpha:1" {
-		t.Fatalf("first events = %v, want [alpha:1]", eventIDs)
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "1" {
+		t.Fatalf("first events = %v, want [1]", eventIDs)
 	}
 	if strings.Contains(logs.String(), `"event":"filter_reloaded"`) {
 		t.Fatalf("unchanged filter logged reload: %s", logs)
@@ -107,8 +107,8 @@ func TestFilterReloadAtPassBoundary(t *testing.T) {
 	if err := r.fastPass(ctx, "alpha"); err != nil {
 		t.Fatalf("second fastPass: %v", err)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 2 || eventIDs[0] != "alpha:1" || eventIDs[1] != "alpha:3" {
-		t.Fatalf("second events = %v, want [alpha:1 alpha:3]", eventIDs)
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 2 || eventIDs[0] != "1" || eventIDs[1] != "3" {
+		t.Fatalf("second events = %v, want [1 3]", eventIDs)
 	}
 	st := readStateFile(t, cfg)
 	for id, want := range map[string]string{
@@ -159,8 +159,8 @@ func TestFilterReloadFailureKeepsPreviousMatcher(t *testing.T) {
 	if err := r.fastPass(ctx, "alpha"); err != nil {
 		t.Fatalf("invalid reload fastPass: %v", err)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 2 || eventIDs[0] != "alpha:1" || eventIDs[1] != "alpha:2" {
-		t.Fatalf("events after invalid reload = %v, want [alpha:1 alpha:2]", eventIDs)
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 2 || eventIDs[0] != "1" || eventIDs[1] != "2" {
+		t.Fatalf("events after invalid reload = %v, want [1 2]", eventIDs)
 	}
 	if !strings.Contains(logs.String(), `"event":"filter_reload_failed"`) {
 		t.Fatalf("missing filter_reload_failed log: %s", logs)
@@ -179,7 +179,7 @@ func TestFilterReloadFailureKeepsPreviousMatcher(t *testing.T) {
 	if got := strings.Count(logs.String(), `"event":"filter_reload_failed"`); got != 1 {
 		t.Fatalf("filter_reload_failed count = %d, want 1 on unchanged failure: %s", got, logs)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 3 || eventIDs[2] != "alpha:4" {
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 3 || eventIDs[2] != "4" {
 		t.Fatalf("events after repeated failure = %v, want alpha:4 emitted under old matcher", eventIDs)
 	}
 
@@ -193,7 +193,7 @@ func TestFilterReloadFailureKeepsPreviousMatcher(t *testing.T) {
 	if err := r.fastPass(ctx, "alpha"); err != nil {
 		t.Fatalf("missing filter fastPass: %v", err)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 4 || eventIDs[3] != "alpha:5" {
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 4 || eventIDs[3] != "5" {
 		t.Fatalf("events after missing filter = %v, want alpha:5 emitted under old matcher", eventIDs)
 	}
 	if got := strings.Count(logs.String(), `"event":"filter_reload_failed"`); got < 2 {
@@ -208,7 +208,7 @@ func TestFilterReloadFailureKeepsPreviousMatcher(t *testing.T) {
 	if err := r.fastPass(ctx, "alpha"); err != nil {
 		t.Fatalf("recovered filter fastPass: %v", err)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 5 || eventIDs[4] != "alpha:6" {
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 5 || eventIDs[4] != "6" {
 		t.Fatalf("events after recovered filter = %v, want alpha:6", eventIDs)
 	}
 	if !strings.Contains(logs.String(), `"event":"filter_reloaded"`) {
@@ -260,8 +260,8 @@ func TestDefaultFilterFileDiscoveredLog(t *testing.T) {
 	providers := map[string]source.Provider{"alpha": provider}
 	seedState(t, cfg, nil)
 	logs := runProvidersCycle(t, cfg, providers, true, false, clock)
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "alpha:1" {
-		t.Fatalf("events = %v, want [alpha:1]", eventIDs)
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "1" {
+		t.Fatalf("events = %v, want [1]", eventIDs)
 	}
 	found := false
 	for _, l := range parseLogs(t, logs) {
@@ -313,8 +313,8 @@ func TestFilterReloadEmptyWarns(t *testing.T) {
 	if err := r.fastPass(ctx, "alpha"); err != nil {
 		t.Fatalf("empty filter fastPass: %v", err)
 	}
-	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "alpha:2" {
-		t.Fatalf("events after empty reload = %v, want [alpha:2]", eventIDs)
+	if eventIDs := eventPostingIDs(t, cfg); len(eventIDs) != 1 || eventIDs[0] != "2" {
+		t.Fatalf("events after empty reload = %v, want [2]", eventIDs)
 	}
 	parsed := parseLogs(t, logs.String())
 	foundReloaded, foundEmpty := false, false
@@ -343,7 +343,7 @@ func eventPostingIDs(t *testing.T, cfg config.Config) []string {
 	events := readSpoolEvents(t, cfg)
 	ids := make([]string, 0, len(events))
 	for _, e := range events {
-		ids = append(ids, e.Posting.ID)
+		ids = append(ids, e.Job.Source.PostingID)
 	}
 	sort.Strings(ids)
 	return ids

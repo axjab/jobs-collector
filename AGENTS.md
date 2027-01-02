@@ -51,7 +51,7 @@ explicit and never part of `just check`.
   delivery, hook, NATS, notifications, retention and posting-filter settings)
   plus `JOBS_COLLECTOR_*` env overrides.
 - `internal/filter/` — compiled posting filter matcher (`New(config.FilterConfig)`,
-  `(*Matcher).Matches(event.Posting)`).
+  `(*Matcher).Matches(event.Job)`).
 - `internal/source/` — source identity (`PostingID`, `SplitID`), `HTTPSettings`
   and the `Provider` adapter contract.
 - `internal/registry/` — explicit source-type switch constructing providers.
@@ -60,8 +60,9 @@ explicit and never part of `just check`.
 - `internal/scotiabank/` — Scotiabank SuccessFactors adapter (`Options`,
   `Provider`), HTTP client with RSS streaming feed, search page and detail
   enrichment roles, and parsers/helpers.
-- `internal/event/` — generic event JSON shape, timestamp normalization, and
-  UUID helper.
+- `internal/event/` — event envelope and job record (`docs/job.v1.schema.json`),
+  `job.id`/`content_hash` sealing, date and code normalization, UUID helper.
+- `internal/htmltext/` — posting HTML to Markdown.
 - `internal/state/` — atomic v4 JSON state store with v2/v3 migration and `flock`
   lock.
 - `internal/deliver/` — atomic event-file publication, sha256, hook and alert

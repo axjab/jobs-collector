@@ -296,6 +296,12 @@ Only needed for `delivery.mode: "nats"`:
 
 ## 10. Upgrades
 
+**Breaking event change:** events are now `{"event_id", "job"}` per
+`docs/job.v1.schema.json` instead of `{"event_id", "detected_at", "source",
+"posting"}`. Update every consumer before upgrading the daemon: one that
+validates the old shape strictly rejects every new event. Events already queued
+in the outbox are still delivered in the old shape. State needs no migration.
+
 ```sh
 # On the build host
 just check && just build

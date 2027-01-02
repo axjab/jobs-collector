@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	targetedURL = "https://jobs.scotiabank.com/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southga%20te-Shopping-Centre-ON-K1V8R9/609148417/"
-	targetedID  = "scotiabank:609148417"
+	targetedURL   = "https://jobs.scotiabank.com/job/Ottawa-Customer-Experience-Associate-%2837_5-hours-week%29-Southga%20te-Shopping-Centre-ON-K1V8R9/609148417/"
+	targetedID    = "scotiabank:609148417"
+	targetedJobID = "successfactors:jobs.scotiabank.com:609148417"
 )
 
 type fakeURLProvider struct {
@@ -32,7 +33,7 @@ type fakeURLProvider struct {
 	fastCalls   int
 	fullCalls   int
 	enrichCalls int
-	enrichFunc  func(source.Item) (event.Posting, error)
+	enrichFunc  func(source.Item) (event.Job, error)
 }
 
 func (f *fakeURLProvider) Fast(context.Context) source.Result {
@@ -53,35 +54,28 @@ func (f *fakeURLProvider) ItemFromURL(string) (source.Item, error) {
 	return f.item, nil
 }
 
-func (f *fakeURLProvider) Posting(item source.Item) event.Posting {
-	p := event.Posting{
-		ID:      item.ID,
+func (f *fakeURLProvider) job(item source.Item, title string) event.Job {
+	return event.Job{
+		Source:  event.Source{Provider: "successfactors", Board: "jobs.scotiabank.com", URL: item.URL},
 		URL:     item.URL,
-		Company: new("Scotiabank"),
-		Extra:   map[string]any{},
+		Title:   title,
+		Company: event.Company{Name: new("Scotiabank")},
 	}
-	if item.Title != "" {
-		p.Title = new(item.Title)
-	}
-	return p
 }
 
-func (f *fakeURLProvider) Enrich(_ context.Context, item source.Item) (event.Posting, error) {
+func (f *fakeURLProvider) Posting(item source.Item) event.Job {
+	return f.job(item, item.Title)
+}
+
+func (f *fakeURLProvider) Enrich(_ context.Context, item source.Item) (event.Job, error) {
 	f.enrichCalls++
 	if f.enrichFunc != nil {
 		return f.enrichFunc(item)
 	}
-	return event.Posting{
-		ID:              item.ID,
-		URL:             item.URL,
-		CanonicalURL:    new(item.URL),
-		Company:         new("Scotiabank"),
-		Title:           new("Customer Experience Associate (37.5 hours/week)"),
-		Locations:       []event.Location{{City: new("Ottawa"), Region: new("ON"), Country: new("Canada")}},
-		DescriptionText: new("UNIQUE-SIMULATION-DESCRIPTION-BODY"),
-		Extra:           map[string]any{},
-		DetailComplete:  true,
-	}, nil
+	j := f.job(item, "Customer Experience Associate (37.5 hours/week)")
+	j.Locations = []event.Location{{Text: "Ottawa, ON", City: new("Ottawa"), Region: new("ON"), Country: new("CA")}}
+	j.Description = new("UNIQUE-SIMULATION-DESCRIPTION-BODY")
+	return j, nil
 }
 
 func runTargetLogs(t *testing.T, cfg config.Config, providers map[string]source.Provider, sourceID, rawURL string, clock *fakeClock, fresh bool) (string, error) {
@@ -175,13 +169,12 @@ func TestTargetedFullPipelineAndDedup(t *testing.T) {
 		t.Fatalf("events = %d, want 1", len(events))
 	}
 	e := events[0]
-	if e.Source != "scotiabank" || e.EventID == "" {
+	if e.EventID == "" {
 		t.Fatalf("event envelope = %+v", e)
 	}
-	if e.Posting.ID != targetedID || e.Posting.URL != targetedURL ||
-		e.Posting.CanonicalURL == nil || *e.Posting.CanonicalURL != targetedURL ||
-		!e.Posting.DetailComplete || e.Posting.Title == nil {
-		t.Fatalf("event posting = %+v", e.Posting)
+	if e.Job.ID != targetedJobID || e.Job.URL != targetedURL ||
+		!e.Job.DescriptionComplete || e.Job.Title == "" {
+		t.Fatalf("event job = %+v", e.Job)
 	}
 
 	st := readStateFile(t, cfg)
@@ -227,7 +220,7 @@ func TestTargetedFullPipelineAndDedup(t *testing.T) {
 	}
 	n := notifications[0]
 	if n.path != "/jobs-collector-targeted" ||
-		!strings.Contains(n.body, "Posting ID: "+targetedID) ||
+		!strings.Contains(n.body, "Posting ID: "+targetedJobID) ||
 		!strings.Contains(n.body, "Event ID: "+e.EventID) {
 		t.Fatalf("notification = %+v", n)
 	}
@@ -279,7 +272,7 @@ func TestTargetedFullPipelineAndDedup(t *testing.T) {
 		t.Fatalf("filter_evaluation locations = %v", evalLog["locations"])
 	}
 	loc, ok := locs[0].(map[string]any)
-	if !ok || loc["city"] != "Ottawa" || loc["region"] != "ON" || loc["country"] != "Canada" {
+	if !ok || loc["city"] != "Ottawa" || loc["region"] != "ON" || loc["country"] != "CA" {
 		t.Fatalf("filter_evaluation location = %v", locs[0])
 	}
 
@@ -444,8 +437,8 @@ func TestTargetedInfersSource(t *testing.T) {
 			t.Fatalf("events = %d, want 1", len(events))
 		}
 		e := events[0]
-		if e.Source != "scotiabank" || e.Posting.ID != targetedID {
-			t.Fatalf("event source/id = %q/%q, want scotiabank/%s", e.Source, e.Posting.ID, targetedID)
+		if e.Job.ID != targetedJobID {
+			t.Fatalf("job id = %q, want %q", e.Job.ID, targetedJobID)
 		}
 		parsed := parseLogs(t, logs)
 		emittedLog := targetFirstEvent(parsed, "event_emitted")
@@ -736,4 +729,35 @@ func TestTargetedRejectsTargetBeforeState(t *testing.T) {
 			assertTargetedPathsAbsent(t, cfg)
 		}
 	})
+}
+
+// A direct URL has no listing title, so a failed detail fetch leaves nothing to
+// emit: the record requires a title. The posting must stay unseen for a retry.
+func TestTargetedWithoutTitleStaysUnseen(t *testing.T) {
+	clock := newFakeClock()
+	cfg := testConfig(t, "https://example.invalid")
+	cfg.Sources = fakeSources("scotiabank")
+	provider := &fakeURLProvider{
+		item: source.Item{ExternalID: "609148417", URL: targetedURL},
+		enrichFunc: func(source.Item) (event.Job, error) {
+			return event.Job{}, errors.New("detail unavailable")
+		},
+	}
+	providers := map[string]source.Provider{"scotiabank": provider}
+	seedState(t, cfg, nil)
+
+	logs, err := runTargetLogs(t, cfg, providers, "scotiabank", targetedURL, clock, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(spoolFiles(t, cfg)); got != 0 {
+		t.Fatalf("spool files = %d, want 0", got)
+	}
+	if st := readStateFile(t, cfg); len(st.Seen) != 0 || len(st.PendingDelivery) != 0 {
+		t.Fatalf("state = seen:%v pending:%v, want empty", st.Seen, st.PendingDelivery)
+	}
+	passLog := targetFirstEvent(parseLogs(t, logs), "targeted_pass")
+	if passLog == nil || passLog["skipped"] != true {
+		t.Fatalf("targeted_pass = %v", passLog)
+	}
 }

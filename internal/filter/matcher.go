@@ -101,7 +101,7 @@ func compileConditions(conds []config.FilterCondition) []compiledCondition {
 // Matches returns true when include conditions allow the posting (all postings
 // are allowed when no include conditions exist) and no exclude condition
 // matches. Denials win over allows.
-func (m *Matcher) Matches(posting event.Posting) bool {
+func (m *Matcher) Matches(posting event.Job) bool {
 	if m == nil || m.matchAll {
 		return true
 	}
@@ -127,7 +127,7 @@ func (m *Matcher) Matches(posting event.Posting) bool {
 
 // Explain evaluates every configured include and exclude condition without
 // short-circuiting and returns a token-free explanation of the decision.
-func (m *Matcher) Explain(posting event.Posting) Explanation {
+func (m *Matcher) Explain(posting event.Job) Explanation {
 	exp := Explanation{
 		Include: make([]ConditionResult, 0),
 		Exclude: make([]ConditionResult, 0),
@@ -165,7 +165,7 @@ func (m *Matcher) Explain(posting event.Posting) Explanation {
 	return exp
 }
 
-func (c compiledCondition) result(index int, posting event.Posting) ConditionResult {
+func (c compiledCondition) result(index int, posting event.Job) ConditionResult {
 	return ConditionResult{
 		Index:   index,
 		Field:   c.field,
@@ -174,19 +174,21 @@ func (c compiledCondition) result(index int, posting event.Posting) ConditionRes
 	}
 }
 
-func (c compiledCondition) matches(posting event.Posting) bool {
+func (c compiledCondition) matches(posting event.Job) bool {
 	switch c.kind {
 	case fieldTitle:
-		return textContains(posting.Title, c.tokens)
+		return textContains(&posting.Title, c.tokens)
 	case fieldCompany:
-		return textContains(posting.Company, c.tokens)
+		return textContains(posting.Company.Name, c.tokens)
 	case fieldDescription:
-		return textContains(posting.DescriptionText, c.tokens)
+		return textContains(posting.Description, c.tokens)
 	case fieldLocation:
 		for _, loc := range posting.Locations {
-			if textContains(loc.Label, c.tokens) ||
+			if textContains(&loc.Text, c.tokens) ||
+				textContains(loc.Address, c.tokens) ||
 				textContains(loc.City, c.tokens) ||
 				textContains(loc.Region, c.tokens) ||
+				textContains(loc.PostalCode, c.tokens) ||
 				textContains(loc.Country, c.tokens) {
 				return true
 			}
