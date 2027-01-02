@@ -57,7 +57,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	command := ""
 	rest := args
 	switch args[0] {
-	case "run", "validate", "stop", "logs":
+	case "run", "validate", "doctor", "stop", "logs":
 		command = args[0]
 		rest = args[1:]
 	}
@@ -122,6 +122,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	resolved, err := resolveConfigPathDetails(opts.configPath, opts.configExplicit, systemConfigPathEnv())
+	if command == "doctor" {
+		return runDoctor(resolved, err, opts.json, stdout, stderr)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "jobs-collector: %v\n", err)
 		fs.Usage()
