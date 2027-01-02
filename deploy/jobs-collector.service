@@ -1,0 +1,24 @@
+[Unit]
+Description=jobs-collector job posting watcher
+Wants=network-online.target
+After=network-online.target
+# Add after nats.service if using NATS mode with a local broker.
+
+[Service]
+Type=simple
+User=jobs-collector
+Group=jobs-collector
+ExecStart=/usr/local/bin/jobs-collector --config /etc/jobs-collector/config.yaml
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+EnvironmentFile=-/etc/jobs-collector/env
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/jobs-collector
+
+[Install]
+WantedBy=multi-user.target

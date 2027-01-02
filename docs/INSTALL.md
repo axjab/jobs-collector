@@ -1,9 +1,9 @@
 # jobs-collector installation playbook
 
-Scope: install the daemon from source on a Linux host with systemd. The repo has
-no installer or systemd unit yet (`deploy/` is empty; installation on other hosts
-is roadmap work), so steps marked **[admin-created]** are files you create from
-the templates below. Only the daemon binary and config are required; NATS and
+Scope: install the daemon from source on a Linux host with systemd. The repo
+ships the systemd unit (`deploy/jobs-collector.service`) but no installer
+(installation on other hosts is roadmap work), so steps marked
+**[admin-created]** are files you install or create by hand. Only the daemon binary and config are required; NATS and
 ntfy are optional.
 
 Contracts are authoritative in `docs/SPEC.md`.
@@ -181,37 +181,17 @@ just notify-test /etc/jobs-collector/config.yaml --type anomaly
 
 ## 7. Create the systemd unit **[admin-created]**
 
-`/etc/systemd/system/jobs-collector.service`:
+From the source checkout, install the unit shipped in
+`deploy/jobs-collector.service` as `/etc/systemd/system/jobs-collector.service`:
 
-```ini
-[Unit]
-Description=jobs-collector job posting watcher
-Wants=network-online.target
-After=network-online.target
-# Add after nats.service if using NATS mode with a local broker.
-
-[Service]
-Type=simple
-User=jobs-collector
-Group=jobs-collector
-ExecStart=/usr/local/bin/jobs-collector --config /etc/jobs-collector/config.yaml
-Restart=on-failure
-RestartSec=5
-KillSignal=SIGTERM
-TimeoutStopSec=30
-EnvironmentFile=-/etc/jobs-collector/env
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/var/lib/jobs-collector
-
-[Install]
-WantedBy=multi-user.target
+```sh
+sudo install -m 0644 deploy/jobs-collector.service /etc/systemd/system/
 ```
 
 Notes:
 
+- `ExecStart` runs the foreground form. Do not add `-d`: systemd supervises the
+  process, and its logs go to the journal.
 - `SIGTERM` finishes the current atomic step, saves state, and exits `0`, so
   normal restarts do not lose in-flight work.
 - `EnvironmentFile` is optional (`-` prefix) and holds `JOBS_COLLECTOR_*`
