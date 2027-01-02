@@ -131,7 +131,7 @@ func runTargetWithProviders(
 		}
 		defer cleanup()
 	}
-	return runWithProvidersSinkTarget(ctx, cfg, providers, true, false, stderr, now, sinkFactory, &target)
+	return runWithProvidersSinkTarget(ctx, cfg, providers, RunOptions{Once: true}, stderr, now, sinkFactory, &target)
 }
 
 func (r *runner) runTargeted(ctx context.Context, target targetedPosting) error {
