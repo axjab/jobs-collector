@@ -161,3 +161,11 @@ func TestFormatLogLineRejectsMalformedRecords(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatLogLineKeepsComparisonsLiteral(t *testing.T) {
+	line := []byte(`{"ts":"2027-01-02T00:00:00.000Z","level":"info","event":"e","message":"m","filter":{"detail":"600 \u003c 14633 km"}}`)
+	got, ok := formatLogLine(line, colorprofile.NoTTY)
+	if !ok || !strings.Contains(got, `filter={"detail":"600 < 14633 km"}`) {
+		t.Fatalf("formatLogLine = %q, %v", got, ok)
+	}
+}

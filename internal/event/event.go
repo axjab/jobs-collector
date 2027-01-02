@@ -38,12 +38,17 @@ const (
 
 	StatusOpen    = "open"
 	StatusUnknown = "unknown"
+
+	RemoteConfirmed = "confirmed"
+	RemotePossible  = "possible"
 )
 
 // Event is the exact JSON contract delivered to the spool directory and NATS.
 type Event struct {
-	EventID string `json:"event_id"`
-	Job     Job    `json:"job"`
+	EventID    string   `json:"event_id"`
+	Job        Job      `json:"job"`
+	Remote     *string  `json:"remote"`      // "confirmed", "possible" or null
+	DistanceKM *float64 `json:"distance_km"` // null when unknown or not applicable
 }
 
 // Job is one public posting as observed at one moment, holding only facts the

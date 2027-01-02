@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync/atomic"
@@ -10,8 +11,12 @@ import (
 	"jobscollector/internal/filter"
 )
 
+// errDistanceWithoutHome rejects a distance filter when no home is configured.
+var errDistanceWithoutHome = errors.New(`filter field "distance" requires home`)
+
 type filterReloader struct {
 	path    string
+	hasHome bool
 	current atomic.Pointer[filter.Matcher]
 	loaded  os.FileInfo
 	failed  bool
@@ -29,19 +34,27 @@ type filterReloadResult struct {
 // is loaded and validated at startup; the initial matcher also covers direct
 // runner construction without config.Load.
 func newRunnerFilter(cfg config.Config) (*filterReloader, config.FilterConfig, error) {
+	hasHome := cfg.Home != ""
 	if cfg.FilterFile != "" {
 		before, _ := os.Stat(cfg.FilterFile)
 		loaded, err := config.LoadFilterFile(cfg.FilterFile)
 		if err != nil {
 			return nil, config.FilterConfig{}, fmt.Errorf("daemon: load filter_file: %w", err)
 		}
+		if loaded.UsesDistance() && !hasHome {
+			return nil, config.FilterConfig{}, errDistanceWithoutHome
+		}
 		fr := newFilterReloader(cfg.FilterFile, loaded)
+		fr.hasHome = hasHome
 		if before != nil {
 			fr.loaded = before
 		}
 		return fr, loaded, nil
 	}
 	initial := cfg.Filter
+	if initial.UsesDistance() && !hasHome {
+		return nil, config.FilterConfig{}, errDistanceWithoutHome
+	}
 	return newFilterReloader("", initial), initial, nil
 }
 
@@ -56,7 +69,7 @@ func newFilterReloader(path string, initial config.FilterConfig) *filterReloader
 	return f
 }
 
-func (f *filterReloader) Matches(posting event.Job) bool {
+func (f *filterReloader) Matches(posting event.Job, d filter.Distance) bool {
 	if f == nil {
 		return true
 	}
@@ -64,18 +77,18 @@ func (f *filterReloader) Matches(posting event.Job) bool {
 	if m == nil {
 		return true
 	}
-	return m.Matches(posting)
+	return m.Matches(posting, d)
 }
 
-func (f *filterReloader) Explain(posting event.Job) filter.Explanation {
+func (f *filterReloader) Explain(posting event.Job, d filter.Distance) filter.Explanation {
 	var m *filter.Matcher
 	if f != nil {
 		m = f.current.Load()
 	}
 	if m == nil {
-		return (*filter.Matcher)(nil).Explain(posting)
+		return (*filter.Matcher)(nil).Explain(posting, d)
 	}
-	return m.Explain(posting)
+	return m.Explain(posting, d)
 }
 
 // reloadIfChanged checks the filter file at a pass boundary. It only replaces
@@ -97,6 +110,9 @@ func (f *filterReloader) reloadIfChanged() filterReloadResult {
 		return filterReloadResult{}
 	}
 	cfg, err := config.LoadFilterFile(f.path)
+	if err == nil && cfg.UsesDistance() && !f.hasHome {
+		err = errDistanceWithoutHome
+	}
 	if err != nil {
 		key := fmt.Sprintf("%d|%d|%d|%s", info.Size(), info.ModTime().UnixNano(), info.Mode(), err.Error())
 		shouldLog := !f.failed || f.failKey != key

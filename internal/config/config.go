@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"jobscollector/internal/proximity"
 )
 
 var sourceIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -121,6 +123,7 @@ type HealthConfig struct {
 // fields are rejected.
 type Config struct {
 	Paths                PathsConfig         `json:"paths"`
+	Home                 string              `json:"home"`
 	Polling              PollingConfig       `json:"polling"`
 	HTTP                 HTTPConfig          `json:"http"`
 	Delivery             DeliveryConfig      `json:"delivery"`
@@ -417,6 +420,12 @@ func (cfg Config) Validate() error {
 	}
 	if err := cfg.Filter.validate(); err != nil {
 		return err
+	}
+	if _, err := proximity.ParseHome(cfg.Home); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if cfg.Home == "" && cfg.Filter.UsesDistance() {
+		return errors.New(`config: filter field "distance" requires home`)
 	}
 	if len(cfg.Sources) == 0 {
 		return errors.New("config: sources must contain at least one source")

@@ -122,11 +122,14 @@ func formatValue(v any) string {
 	case string:
 		return formatStringValue(sanitizeControls(value))
 	default:
-		b, err := json.Marshal(value)
-		if err != nil {
+		// For a reader, not a browser: keep <, > and & literal.
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(value); err != nil {
 			return strconv.Quote(sanitizeControls(fmt.Sprint(value)))
 		}
-		return sanitizeControls(string(b))
+		return sanitizeControls(strings.TrimSuffix(b.String(), "\n"))
 	}
 }
 

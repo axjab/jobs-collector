@@ -6,6 +6,10 @@ paths:
   # Local event spool (the pending-delivery outbox is state, not this dir).
   spool_dir: /var/lib/jobs-collector/spool
 
+# Town that distance_km and the "distance" filter measure from: "City, PROVINCE".
+# On-site and hybrid jobs are measured only within this province.
+home: "Ottawa, ON"
+
 # Optional /health listener; set to health: {} (or leave addr empty) to disable it.
 health: { addr: "127.0.0.1:8080" }
 

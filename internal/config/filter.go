@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"jobscollector/internal/event"
@@ -16,6 +17,7 @@ const (
 	FilterFieldDescription = "description_text"
 	FilterFieldLocation    = "location"
 	FilterFieldWorkMode    = "work_mode"
+	FilterFieldDistance    = "distance"
 )
 
 // FilterConfig selects which canonical postings become events. Both lists are
@@ -28,11 +30,18 @@ type FilterConfig struct {
 }
 
 // FilterCondition is one allow or exclusion predicate. Text fields use
-// containing; work_mode uses one_of.
+// containing; work_mode uses one_of; distance uses within, in kilometres.
 type FilterCondition struct {
 	Field      string   `json:"field"`
 	Containing []string `json:"containing,omitempty"`
 	OneOf      []string `json:"one_of,omitempty"`
+	Within     *int     `json:"within,omitempty"`
+}
+
+// UsesDistance reports whether any condition needs a distance from home.
+func (f FilterConfig) UsesDistance() bool {
+	isDistance := func(c FilterCondition) bool { return c.Field == FilterFieldDistance }
+	return slices.ContainsFunc(f.Include, isDistance) || slices.ContainsFunc(f.Exclude, isDistance)
 }
 
 // UnmarshalJSON records that a filter block was explicitly supplied, including
@@ -108,6 +117,9 @@ func validateFilterConditions(conds []FilterCondition, path string) error {
 func validateFilterCondition(c FilterCondition, path string) error {
 	switch c.Field {
 	case FilterFieldTitle, FilterFieldCompany, FilterFieldDescription, FilterFieldLocation:
+		if c.Within != nil {
+			return fmt.Errorf("%s: field %q does not support within", path, c.Field)
+		}
 		if c.Containing == nil && c.OneOf == nil {
 			return fmt.Errorf("%s: must specify containing", path)
 		}
@@ -125,7 +137,14 @@ func validateFilterCondition(c FilterCondition, path string) error {
 				return fmt.Errorf("%s.containing[%d] must be a non-empty string", path, j)
 			}
 		}
+	case FilterFieldDistance:
+		if c.Within == nil || *c.Within < 1 || c.Containing != nil || c.OneOf != nil {
+			return fmt.Errorf("%s: field %q requires only within, a whole number of kilometres >= 1", path, c.Field)
+		}
 	case FilterFieldWorkMode:
+		if c.Within != nil {
+			return fmt.Errorf("%s: field %q does not support within", path, c.Field)
+		}
 		if c.Containing == nil && c.OneOf == nil {
 			return fmt.Errorf("%s: must specify one_of", path)
 		}

@@ -3,8 +3,4 @@
 # default discovery, or set filter_file to this path. See docs/SPEC.md.
 
 include:
-  - { field: title,    containing: [analyst] }
-  - { field: location, containing: [remote] }
-
-exclude:
-  - { field: title,    containing: [manager] }
+  - { field: distance, within: 100 } # km

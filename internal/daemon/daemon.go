@@ -19,8 +19,10 @@ import (
 	"jobscollector/internal/config"
 	"jobscollector/internal/deliver"
 	"jobscollector/internal/event"
+	"jobscollector/internal/filter"
 	"jobscollector/internal/natsdeliver"
 	"jobscollector/internal/notify"
+	"jobscollector/internal/proximity"
 	"jobscollector/internal/registry"
 	"jobscollector/internal/source"
 	"jobscollector/internal/state"
@@ -89,6 +91,10 @@ func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, provider
 	if err != nil {
 		return err
 	}
+	home, err := proximity.ParseHome(cfg.Home)
+	if err != nil {
+		return fmt.Errorf("daemon: %w", err)
+	}
 	store, err := state.Open(cfg.Paths.StateDir)
 	if err != nil {
 		return err
@@ -129,6 +135,7 @@ func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, provider
 		cfg:             cfg,
 		st:              store,
 		filter:          filterState,
+		home:            home,
 		providers:       providers,
 		sourceIDs:       sourceIDs,
 		now:             now,
@@ -210,6 +217,7 @@ type runner struct {
 	cfg             config.Config
 	st              *state.Store
 	filter          *filterReloader
+	home            *proximity.Home
 	providers       map[string]source.Provider
 	sourceIDs       []string
 	now             func() time.Time
@@ -810,13 +818,15 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	}
 
 	nowStr := formatTime(now)
+	remote, distanceKM, local := r.home.Assess(posting)
+	distance := filter.Distance{KM: distanceKM, Local: local}
 	allowed := false
 	if r.explainFilter {
-		explanation := r.filter.Explain(posting)
+		explanation := r.filter.Explain(posting, distance)
 		allowed = explanation.Allowed
-		r.logFilterEvaluation(sourceID, item.ID, posting, detailOK, explanation)
+		r.logFilterEvaluation(sourceID, item.ID, posting, remote, distanceKM, detailOK, explanation)
 	} else {
-		allowed = r.filter.Matches(posting)
+		allowed = r.filter.Matches(posting, distance)
 	}
 	if !allowed {
 		r.st.State().Seen[item.ID] = state.SeenEntry{
@@ -851,7 +861,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	if err := event.Seal(&posting); err != nil {
 		return emitEmitted, err
 	}
-	e := event.Event{EventID: eventID, Job: posting}
+	e := event.Event{EventID: eventID, Job: posting, Remote: remote, DistanceKM: distanceKM}
 	data, err := event.Marshal(e)
 	if err != nil {
 		return emitEmitted, err

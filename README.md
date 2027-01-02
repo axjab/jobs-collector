@@ -89,8 +89,9 @@ configured paths (removed on exit): it bypasses seen dedup and the state lock,
 re-emits under a new event ID, and leaves configured state, pending deliveries,
 and spool files untouched, so it can run beside a running daemon. Every
 newly processed target logs `filter_evaluation` with per-condition
-index/field/matcher/matched results and reason (`allowed`, `no_include_match`,
-or `excluded`), never description text or filter tokens, plus `targeted_pass`
+index/field/matcher/matched results (and for `distance` the comparison made, such
+as `600 < 14633 km`) and reason (`allowed`, `no_include_match`, or `excluded`),
+never description text or filter tokens, plus `targeted_pass`
 with discovery `"targeted"`.
 
 On an interactive terminal, daemon logs render inline as human-readable lines
@@ -212,6 +213,9 @@ against a provider is explicit and never part of `just check` or unit tests.
 
 Layout and rules live in `AGENTS.md`; the contract lives in `docs/SPEC.md` and
 installation steps in `docs/INSTALL.md`.
+
+Place and postal data © [GeoNames](https://www.geonames.org/), CC BY 4.0,
+modified.
 
 ## Roadmap (later)
 

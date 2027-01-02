@@ -200,7 +200,7 @@ func (r *runner) targetedPass(ctx context.Context, target targetedPosting) error
 	return nil
 }
 
-func (r *runner) logFilterEvaluation(sourceID, postingID string, posting event.Job, detailOK bool, explanation filter.Explanation) {
+func (r *runner) logFilterEvaluation(sourceID, postingID string, posting event.Job, remote *string, distanceKM *float64, detailOK bool, explanation filter.Explanation) {
 	r.log("info", "filter_evaluation", "targeted posting filter evaluated", map[string]any{
 		"source":          sourceID,
 		"posting_id":      postingID,
@@ -209,6 +209,8 @@ func (r *runner) logFilterEvaluation(sourceID, postingID string, posting event.J
 		"company":         posting.Company.Name,
 		"locations":       posting.Locations,
 		"work_mode":       posting.WorkMode,
+		"remote":          remote,
+		"distance_km":     distanceKM,
 		"detail_complete": detailOK,
 		"filter":          explanation,
 	})

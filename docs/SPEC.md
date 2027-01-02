@@ -326,6 +326,9 @@ exactly one matcher:
   bytes and are lowercased for matching).
 - `work_mode` requires `one_of`: a non-empty list of exact lowercase
   `onsite`, `hybrid`, or `remote` values.
+- `distance` requires only `within`, a whole number of kilometres of at least 1,
+  and needs the top-level `home` setting: `"City, PROVINCE"`, such as
+  `"Ottawa, ON"`, naming a known Canadian place (`JOBS_COLLECTOR_HOME`).
 
 Unknown keys, unknown fields, both or neither matcher for a condition, empty
 token lists, and unsupported `work_mode` values are rejected with errors naming
@@ -596,8 +599,22 @@ Wire format is compact single-line JSON without HTML escaping, ending with one
 newline:
 
 ```json
-{ "event_id": "06c407b1-248a-4b34-a01d-81f14f465e3f", "job": { "schema_version": 1 } }
+{ "event_id": "06c407b1-248a-4b34-a01d-81f14f465e3f", "job": { "schema_version": 1 }, "remote": null, "distance_km": 91.2 }
 ```
+
+`remote` and `distance_km` are derived by the daemon, so they sit beside `job`:
+
+- `remote` is `"confirmed"` when `job.work_mode` is `remote`, else `"possible"`
+  when the title, a location text or the description mentions remote work, else
+  `null`.
+- `distance_km` is the straight-line distance from `home`, rounded to 0.1 km.
+  It is 0 for a remote posting with a location in Canada. Otherwise it is the
+  distance to the nearest location in the home province or, without one, to the
+  nearest location anywhere. It is `null` without `home` (except that 0) or
+  when no location can be placed.
+- Places come from embedded GeoNames lists: Canadian towns and postal prefixes,
+  and places of more than 5,000 people elsewhere. A location outside Canada
+  needs a country, as a code or as the name its text ends with.
 
 `job` is defined by `docs/job.v1.schema.json`, a pinned copy (examples removed)
 of the shared job model. The schema is authoritative for fields and types. Two
@@ -673,6 +690,9 @@ Evaluation order is include matching followed by exclusion checking:
   condition neither allows nor excludes RBC postings; catching RBC remote
   wording requires an explicit `description_text` filter, which is noisy because
   it matches untrusted body text.
+- `distance` matches when `distance_km` is at most `within` and the posting is
+  remote in Canada or located in the home province. A posting elsewhere never
+  matches, however short its distance.
 - Exclusions over broad text are durable: excluding title `manager` suppresses
   `Manager & Analyst`, and excluding description `remote` suppresses wording
   such as "this is not remote".
@@ -890,7 +910,9 @@ posting filter evaluated` and fields `source`, `posting_id`, `url`, `title`,
 `company`, `locations`, `work_mode`, `detail_complete`, and `filter`. `filter`
 carries `allowed`, `reason` (`allowed`, `no_include_match`, or `excluded`), and
 non-nil `include`/`exclude` arrays of `{index, field, matcher, matched}`
-condition results with zero-based indexes; it never includes description text,
+condition results with zero-based indexes, where a `distance` result adds
+`detail`, the comparison made (such as `600 < 14633 km`); it never includes
+description text,
 `extra`, or include/exclude token values. `targeted_pass` is logged once per
 targeted run with message `targeted posting completed`, fields `source`,
 `posting_id`, `discovery:"targeted"`, `new` (`0` or `1`), and conditionally
