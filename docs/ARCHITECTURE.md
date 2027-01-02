@@ -42,17 +42,18 @@ upstream job sites
   `event_id`; `PubAck` does not mean downstream processing. `delivery.hook.cmd`
   must be empty in this mode.
 - **Operational alerts** (best-effort): the daemon core sends operational
-  notifications to configured ntfy channels and, when configured, runs
-  `notifications.alert_cmd <kind> <message>` for anomalies, delivery failures,
-  outbox saturation and NATS outage/recovery. They never affect event or
-  delivery state. Job-listing notifications are not part of the collector;
-  listing delivery belongs to the future event consumer.
+  notifications (anomalies, delivery failures, outbox saturation, NATS
+  outage/recovery) to configured ntfy channels and, when configured, runs
+  `notifications.alert_cmd <kind> <message>` for source anomalies only. They
+  never affect event or delivery state. New-posting notifications are
+  deprecated and not shown in the diagram; listing delivery belongs to the
+  future event consumer.
 
 ## Boundaries
 
-- **`jobs-collector binary`** contains the RBC adapter, Scotiabank adapter,
-  daemon core and posting filter. Adapters are in-process Go packages compiled
-  into the same binary, not separate services.
+- **`jobs-collector binary`** contains the source adapters, daemon core and
+  posting filter. Adapters are in-process Go packages compiled into the same
+  binary, not separate services.
 - **External** are the upstream job sites, NATS JetStream, delivery hook,
   operational alerts and alert hook.
 - State (`paths.state_dir/state.json`) and local spool files
