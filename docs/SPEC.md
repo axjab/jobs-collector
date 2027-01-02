@@ -104,6 +104,10 @@ and provider-specific scraping languages.
 jobs-collector [--config <path>] [--once] [--full]
 jobs-collector run [--config <path>] [--once] [--full]
 jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>
+jobs-collector [run] -d [--config <path>]
+jobs-collector doctor [--json] [--config <path>]
+jobs-collector stop [--config <path>]
+jobs-collector logs [-f] [--config <path>]
 jobs-collector validate [--config <path>]
 jobs-collector -h | --help
 ```
@@ -191,7 +195,31 @@ jobs-collector -h | --help
   (invalid config/state, state/spool I/O error, lock held, health bind failure,
   NATS stream incompatibility); 2 usage error, including no config file found
   and no discoverable default; 130 interactive prompt aborted (Ctrl-C).
-- Single instance: non-blocking `flock` on `{paths.state_dir}/lock`.
+- Single instance: non-blocking `flock` on `{paths.state_dir}/lock` (retried
+  briefly, since a status probe holds a shared lock for an instant). The holder
+  records `{"pid","started_at","mode","health_addr","log_path"}` in the lock
+  file, with `mode` `daemon`, `once` or `targeted`, and clears it on clean
+  shutdown.
+- `-d` starts the foreground daemon as a detached child in the same working
+  directory and exits `0` only after its startup succeeded, `1` with the reason
+  otherwise or when the lock is already held. It is rejected (exit `2`) with
+  `--once`, `--full`, a posting URL or any other command. The child logs JSON
+  lines to `{paths.state_dir}/jobs-collector.log`, renamed to `.log.1` at
+  10 MiB.
+- `stop` sends SIGTERM only to a `daemon`-mode holder verified to have the lock
+  file open, then waits up to 30 s; it never sends SIGKILL. Exit `0` when
+  stopped or not running, `1` otherwise.
+- `logs` prints the last 100 lines of the background log; `-f` follows. Exit `1`
+  when there is no log.
+- `doctor` checks the daemon (process, `/health`, progress), configuration,
+  delivery (state, outbox, hook, alert command), storage (access, free space)
+  and network (NATS stream, source hosts, notification hosts; always checked).
+  It creates, publishes and sends nothing and fetches no source page. `--json`
+  prints `{"status","sections":[{"title","checks":[{"name","status","message",
+  "advice"}]}]}` with status `info`, `ok`, `warn` or `fail`, and never includes
+  notification topics or environment values. Exit `0` for `ok`/`warn`, `1` for
+  `fail` (including not running, and no or invalid config), `2` usage, `130`
+  interrupted.
 
 ## Config (YAML with JSON compatibility, `JOBS_COLLECTOR_*` env overrides, unknown fields rejected)
 
@@ -1131,7 +1159,8 @@ Checked-in `etc/config.yaml` targets the generic system paths
 enables the Posting filter rules above. A generic standalone mapping example lives at
 `etc/filter.yaml`. The default delivery
 mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
-Future systemd deploy artifact name is `jobs-collector.service`. A single-node
+The systemd unit is `deploy/jobs-collector.service`; it runs the foreground
+form, never `-d`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.
 
 ## Verification
