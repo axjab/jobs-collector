@@ -203,7 +203,7 @@ func runDaemonFunc(cfg config.Config, stderr io.Writer, invoke func(context.Cont
 
 func runDaemon(cfg config.Config, once, full bool, stderr io.Writer) int {
 	return runDaemonFunc(cfg, stderr, func(ctx context.Context, out io.Writer) error {
-		return daemon.Run(ctx, cfg, once, full, out)
+		return daemon.Run(ctx, cfg, daemon.RunOptions{Once: once, Full: full}, out)
 	})
 }
 

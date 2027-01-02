@@ -45,17 +45,20 @@ type publisher interface {
 
 type publisherFactory func(cfg config.Config) (publisher, error)
 
-// Run executes one cycle or the continuous loop.
-func Run(ctx context.Context, cfg config.Config, once, full bool, stderr io.Writer) error {
-	return run(ctx, cfg, once, full, stderr, time.Now)
+// RunOptions selects how Run executes.
+type RunOptions struct {
+	Once, Full bool
+	LogPath    string // background log, recorded in the lock info
+	Ready      func() // called once, after startup succeeded
 }
 
-func run(ctx context.Context, cfg config.Config, once, full bool, stderr io.Writer, now func() time.Time) error {
+// Run executes one cycle or the continuous loop.
+func Run(ctx context.Context, cfg config.Config, opts RunOptions, stderr io.Writer) error {
 	providers, err := registry.Build(cfg)
 	if err != nil {
 		return err
 	}
-	return runWithProviders(ctx, cfg, providers, once, full, stderr, now)
+	return runWithProvidersSinkTarget(ctx, cfg, providers, opts, stderr, time.Now, defaultPublisherFactory, nil)
 }
 
 func defaultPublisherFactory(cfg config.Config) (publisher, error) {
@@ -72,15 +75,7 @@ func defaultPublisherFactory(cfg config.Config) (publisher, error) {
 	}), nil
 }
 
-func runWithProviders(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time) error {
-	return runWithProvidersSink(ctx, cfg, providers, once, full, stderr, now, defaultPublisherFactory)
-}
-
-func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time, sinkFactory publisherFactory) error {
-	return runWithProvidersSinkTarget(ctx, cfg, providers, once, full, stderr, now, sinkFactory, nil)
-}
-
-func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time, sinkFactory publisherFactory, target *targetedPosting) error {
+func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, providers map[string]source.Provider, opts RunOptions, stderr io.Writer, now func() time.Time, sinkFactory publisherFactory, target *targetedPosting) error {
 	if now == nil {
 		now = time.Now
 	}
@@ -100,6 +95,16 @@ func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, provider
 		return err
 	}
 	defer store.Close()
+	lockInfo := state.LockInfo{PID: os.Getpid(), StartedAt: formatTime(now()), Mode: state.ModeDaemon, LogPath: opts.LogPath}
+	switch {
+	case target != nil:
+		lockInfo.Mode = state.ModeTargeted
+	case opts.Once:
+		lockInfo.Mode = state.ModeOnce
+	}
+	if err := store.WriteLockInfo(lockInfo); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.Paths.SpoolDir, 0750); err != nil {
 		return fmt.Errorf("daemon: create paths.spool_dir: %w", err)
 	}
@@ -149,7 +154,7 @@ func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, provider
 	}
 	r.startNotifications()
 	defer r.stopNotifications()
-	r.log("info", "run_start", "daemon started", map[string]any{"once": once, "full": full, "delivery_mode": r.deliveryMode()})
+	r.log("info", "run_start", "daemon started", map[string]any{"once": opts.Once, "full": opts.Full, "delivery_mode": r.deliveryMode()})
 	if cfg.FilterFileDiscovered() {
 		r.log("info", "filter_file_discovered", "new posting filter detected at default location", map[string]any{"path": cfg.FilterFile})
 	}
@@ -192,15 +197,22 @@ func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, provider
 				r.log("warn", "health_shutdown_failed", "health server shutdown failed", map[string]any{"error": err.Error()})
 			}
 		}()
+		lockInfo.HealthAddr = srv.Addr()
+		if err := store.WriteLockInfo(lockInfo); err != nil {
+			return err
+		}
 		r.log("info", "health_listening", "health endpoint listening", map[string]any{"addr": srv.Addr()})
+	}
+	if opts.Ready != nil {
+		opts.Ready()
 	}
 
 	var runErr error
 	switch {
 	case target != nil:
 		runErr = r.runTargeted(ctx, *target)
-	case once:
-		runErr = r.runOnce(ctx, full)
+	case opts.Once:
+		runErr = r.runOnce(ctx, opts.Full)
 	default:
 		runErr = r.runLoop(ctx)
 	}

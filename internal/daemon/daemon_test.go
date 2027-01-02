@@ -46,6 +46,22 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
+func run(ctx context.Context, cfg config.Config, once, full bool, stderr io.Writer, now func() time.Time) error {
+	providers, err := registry.Build(cfg)
+	if err != nil {
+		return err
+	}
+	return runWithProviders(ctx, cfg, providers, once, full, stderr, now)
+}
+
+func runWithProviders(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time) error {
+	return runWithProvidersSink(ctx, cfg, providers, once, full, stderr, now, defaultPublisherFactory)
+}
+
+func runWithProvidersSink(ctx context.Context, cfg config.Config, providers map[string]source.Provider, once, full bool, stderr io.Writer, now func() time.Time, sinkFactory publisherFactory) error {
+	return runWithProvidersSinkTarget(ctx, cfg, providers, RunOptions{Once: once, Full: full}, stderr, now, sinkFactory, nil)
+}
+
 type testSlice struct {
 	Name           string              `json:"name"`
 	Keywords       string              `json:"keywords,omitempty"`
@@ -1201,7 +1217,7 @@ func TestCorruptStateFatal(t *testing.T) {
 	if err := os.WriteFile(p, body, 0640); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(context.Background(), cfg, true, false, io.Discard); err == nil {
+	if err := Run(context.Background(), cfg, RunOptions{Once: true}, io.Discard); err == nil {
 		t.Fatal("Run should fail on corrupt state")
 	}
 	got, err := os.ReadFile(p)
@@ -1729,7 +1745,7 @@ func TestScotiabankSourceEndToEnd(t *testing.T) {
 func TestUnknownSourceTypeLeavesNoDirectories(t *testing.T) {
 	cfg := testConfig(t, "https://jobs.rbc.com")
 	cfg.Sources = []config.SourceConfig{{ID: "bad", Type: "unknown", Options: json.RawMessage(`{}`)}}
-	err := Run(context.Background(), cfg, true, false, io.Discard)
+	err := Run(context.Background(), cfg, RunOptions{Once: true}, io.Discard)
 	if err == nil {
 		t.Fatal("expected unknown source type error")
 	}
