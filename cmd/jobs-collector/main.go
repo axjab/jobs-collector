@@ -152,11 +152,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 func checkCommandFlags(command string, fs *flag.FlagSet, opts cliOptions, stderr io.Writer) int {
 	var message string
 	switch {
-	case opts.background && command != "" && command != "run":
-		message = "-d is only valid when starting the daemon"
+	case opts.background && command != "run":
+		message = "-d is only valid with run"
 	case opts.background && (opts.once || opts.full):
 		message = "-d cannot be used with --once or --full"
-	case opts.background && command == "run" && fs.NArg() > 0:
+	case opts.background && fs.NArg() > 0:
 		return targetedRunUsageError(stderr, "-d cannot be used with a posting URL")
 	case opts.json && command != "doctor":
 		message = "--json is only valid with doctor"

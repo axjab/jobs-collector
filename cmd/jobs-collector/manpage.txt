@@ -7,7 +7,6 @@ SYNOPSIS
        jobs-collector [--config <path>] [--once] [--full]
        jobs-collector run [--config <path>] [--once] [--full]
        jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>
-       jobs-collector -d [--config <path>]
        jobs-collector run -d [--config <path>]
        jobs-collector doctor [--json] [--config <path>]
        jobs-collector stop [--config <path>]
@@ -40,7 +39,6 @@ COMMANDS
               Without a terminal: do not prompt; print usage and exit 2.
               Use jobs-collector run for scripts.
 
-       jobs-collector -d [--config <path>]
        jobs-collector run -d [--config <path>]
               Start the daemon in the background. Returns once the daemon is
               really up (exit 0, prints the PID and log path), or prints why
@@ -49,7 +47,7 @@ COMMANDS
               relative paths in the config resolve as in the foreground.
               Cannot be combined with --once, --full or a posting URL.
               The background daemon does not survive a reboot; for that use
-              the systemd unit (deploy/jobs-collector.service), which must run
+              the systemd unit (svc/jobs-collector.service), which must run
               the foreground form, without -d.
 
        jobs-collector doctor [--json] [--config <path>]
@@ -123,8 +121,7 @@ OPTIONS
                         invalid with validate and with a targeted posting URL.
        --full           Force the full pass first; requires --once; invalid
                         with validate and with a targeted posting URL.
-       -d               Start the daemon in the background (run or legacy
-                        invocation).
+       -d               run only: start the daemon in the background.
        --json           doctor only: print the report as JSON.
        -f               logs only: follow new lines.
        -h               Print this short help and exit.

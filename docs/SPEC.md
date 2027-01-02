@@ -104,7 +104,7 @@ and provider-specific scraping languages.
 jobs-collector [--config <path>] [--once] [--full]
 jobs-collector run [--config <path>] [--once] [--full]
 jobs-collector run [--config <path>] [--source <id>] [--fresh] <posting-url>
-jobs-collector [run] -d [--config <path>]
+jobs-collector run -d [--config <path>]
 jobs-collector doctor [--json] [--config <path>]
 jobs-collector stop [--config <path>]
 jobs-collector logs [-f] [--config <path>]
@@ -200,10 +200,10 @@ jobs-collector -h | --help
   records `{"pid","started_at","mode","health_addr","log_path"}` in the lock
   file, with `mode` `daemon`, `once` or `targeted`, and clears it on clean
   shutdown.
-- `-d` starts the foreground daemon as a detached child in the same working
+- `run -d` starts the foreground daemon as a detached child in the same working
   directory and exits `0` only after its startup succeeded, `1` with the reason
   otherwise or when the lock is already held. It is rejected (exit `2`) with
-  `--once`, `--full`, a posting URL or any other command. The child logs JSON
+  `--once`, `--full`, a posting URL, without `run` or with another command. The child logs JSON
   lines to `{paths.state_dir}/jobs-collector.log`, renamed to `.log.1` at
   10 MiB.
 - `stop` sends SIGTERM only to a `daemon`-mode holder verified to have the lock
@@ -1155,7 +1155,7 @@ Checked-in `etc/config.yaml` targets the generic system paths
 enables the Posting filter rules above. A generic standalone mapping example lives at
 `etc/filter.yaml`. The default delivery
 mode is still `spool`; NATS users configure `delivery.mode: "nats"` and `delivery.nats.*`.
-The systemd unit is `deploy/jobs-collector.service`; it runs the foreground
+The systemd unit is `svc/jobs-collector.service`; it runs the foreground
 form, never `-d`. A single-node
 JetStream with persistent file storage is assumed for the first deployment.
 

@@ -25,6 +25,12 @@ just run <config>           # visible validation then foreground loop
 just run once <config>      # visible validation then one cycle
 just run full <config>      # visible validation then forced full cycle
 just run                    # interactive configuration yes/no/help prompt
+just run -d [--config <c>]  # start the daemon in the background
+just doctor [config]        # check the daemon and its environment (--json)
+just stop [config]          # stop the background daemon
+just logs [config] [-f]     # show or follow the background log
+just smoke                  # offline start/stop check of the built binary
+just install                # install binary and systemd unit (sudo; DESTDIR to stage)
 just notify-test [config]   # send a real test notification (default ntfy topic)
 just release                # interactive wizard for publishing a GitHub release
 node tools/capture-diagram-gif.mjs --fps 50 --duration 4.8 --out docs/architecture.gif  # regenerate diagram GIF
@@ -44,7 +50,7 @@ explicit and never part of `just check`.
   overview (`ARCHITECTURE.md`), spooling audit (`SPOOLING_AUDIT.md`), and
   architecture diagram (`daemon-architecture.html`, `architecture.gif`).
 - `etc/` — checked-in generic example configuration and standalone filter mapping.
-- `cmd/jobs-collector/` — CLI flags, signals, exit codes, `-d`/`stop`/`logs`,
+- `cmd/jobs-collector/` — CLI flags, signals, exit codes, `run -d`/`stop`/`logs`,
   and the `doctor` screen.
 - `cmd/jobs-collector-notify/` — real notification test command used by
   `just notify-test`.
@@ -80,13 +86,13 @@ explicit and never part of `just check`.
   pass-boundary filter-file hot reload, final event emission, bounded delivery
   outbox, retention cleanup, optional notifications, and optional `/health`
   endpoint.
-- `internal/bglog/` — background (`-d`) log file: rotation, tail and follow.
+- `internal/bglog/` — background (`run -d`) log file: rotation, tail and follow.
 - `internal/doctor/` — read-only health checks behind `jobs-collector doctor`;
   the screen lives in `cmd/jobs-collector/doctor_*.go`.
 - `internal/termui/` — inline terminal log presenter (human-readable TTY
   presentation only; non-TTY output stays JSON).
 - `testdata/` — fixtures only; never add secrets or postings.
-- `deploy/` — `jobs-collector.service` systemd unit.
+- `svc/` — `jobs-collector.service` systemd unit.
 
 ## Rules
 

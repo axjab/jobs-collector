@@ -2,7 +2,7 @@
 
 ## Context
 
-The user wants `jobs-collector -d` to run the daemon in the background and `jobs-collector doctor` to report daemon health and the surrounding environment. They also approved: `jobs-collector stop`, `jobs-collector logs [-f]`, `doctor --json`, and a shipped systemd unit. Settled choices: the background log is `{paths.state_dir}/jobs-collector.log`, rotated at 10 MiB with one old file; doctor **always** checks the network (no flag to disable or enable it); doctor exits 1 when the daemon is not running.
+The user wants `jobs-collector run -d` to run the daemon in the background and `jobs-collector doctor` to report daemon health and the surrounding environment. They also approved: `jobs-collector stop`, `jobs-collector logs [-f]`, `doctor --json`, and a shipped systemd unit. Settled choices: the background log is `{paths.state_dir}/jobs-collector.log`, rotated at 10 MiB with one old file; doctor **always** checks the network (no flag to disable or enable it); doctor exits 1 when the daemon is not running.
 
 The working tree already holds another session's uncommitted work (`internal/daemon/daemon.go`, `daemon_test.go`, `internal/registry/registry.go`, docs, `internal/workday`, `internal/avature`, `internal/fetch`). Edit on top of it; never revert it or include it in a commit. Linux only (`syscall.Dup3`, `/proc`), as `docs/INSTALL.md` already requires.
 
@@ -80,13 +80,13 @@ func Print(ctx context.Context, path string, lines int, follow bool, out io.Writ
 
 | Condition | stderr |
 | --- | --- |
-| `-d` with a command other than `run` or none | `jobs-collector: -d is only valid when starting the daemon` |
+| `-d` without `run` | `jobs-collector: -d is only valid with run` |
 | `-d` with `--once` or `--full` | `jobs-collector: -d cannot be used with --once or --full` |
 | `run -d <posting-url>` | `targetedRunUsageError(stderr, "-d cannot be used with a posting URL")` |
 | `--json` without `doctor` | `jobs-collector: --json is only valid with doctor` |
 | `-f` without `logs` | `jobs-collector: -f is only valid with logs` |
 
-In the existing default branch, change the `--once`/`--full` rejection condition from `command == "validate"` to `command != ""`. Both `jobs-collector -d` and `jobs-collector run -d` start background mode.
+In the existing default branch, change the `--once`/`--full` rejection condition from `command == "validate"` to `command != ""`. Only `jobs-collector run -d` starts background mode.
 
 **Parent (`background.go`, `startBackground`).**
 1. Load the config; on error print `jobs-collector: <err>` and exit 1.
@@ -162,7 +162,7 @@ Add `-d`, `doctor [--json]`, `stop` and `logs [-f]` to `printShortUsage` (`help.
 
 ### 7. systemd unit
 
-Create `deploy/jobs-collector.service` with exactly the unit in `docs/INSTALL.md` §7. Replace the inline copy there with `sudo install -m 0644 deploy/jobs-collector.service /etc/systemd/system/` so only one copy exists; keep the notes below it. `ExecStart` stays foreground, without `-d`.
+Create `svc/jobs-collector.service` with exactly the unit in `docs/INSTALL.md` §7. Replace the inline copy there with `sudo install -m 0644 svc/jobs-collector.service /etc/systemd/system/` so only one copy exists; keep the notes below it. `ExecStart` stays foreground, without `-d`.
 
 ## Critical files & anchors
 
@@ -184,7 +184,7 @@ Tests (offline; `httptest` and fakes only):
 ```sh
 just test ./internal/state ./internal/bglog ./internal/doctor ./internal/natsdeliver ./internal/daemon ./cmd/jobs-collector
 just check
-systemd-analyze verify deploy/jobs-collector.service   # a missing /usr/local/bin binary is the only acceptable complaint
+systemd-analyze verify svc/jobs-collector.service   # a missing /usr/local/bin binary is the only acceptable complaint
 ```
 
 End to end, in a real terminal, without touching a bank site:
@@ -197,7 +197,7 @@ python3 -m http.server 18999 --bind 127.0.0.1 --directory "$T/www" >/dev/null 2>
 # Write $T/config.json: the validCLIConfig JSON from main_test.go with state_dir/spool_dir
 # under $T, base_url http://127.0.0.1:18999, channels [], health.addr 127.0.0.1:18080
 bin/jobs-collector doctor --config $T/config.json; echo $?         # daemon: fail "not running"; exit 1
-bin/jobs-collector -d --config $T/config.json; echo $?             # PID, log path, stop hint; exit 0
+bin/jobs-collector run -d --config $T/config.json; echo $?             # PID, log path, stop hint; exit 0
 bin/jobs-collector doctor --config $T/config.json; echo $?         # daemon ok, source:rbc ok, state warn (baseline pending); exit 0
 bin/jobs-collector doctor --json --config $T/config.json | jq -e '.status == "warn"'
 bin/jobs-collector logs --config $T/config.json                    # includes the "daemon started" line

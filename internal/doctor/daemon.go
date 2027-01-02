@@ -47,13 +47,13 @@ func (c *checker) process() Check {
 		check.Advice = "It was started by an older version. Restart it."
 	case c.lock.Held && info.Mode != state.ModeDaemon:
 		check.Message = fmt.Sprintf("not running; a one-shot run (pid %d) holds the lock", info.PID)
-		check.Advice = "Wait for it to finish, then run: jobs-collector -d" + c.opts.CommandSuffix
+		check.Advice = "Wait for it to finish, then run: jobs-collector run -d" + c.opts.CommandSuffix
 	case !c.lock.Held:
 		check.Message = "not running"
 		if info != nil {
 			check.Message += fmt.Sprintf("; pid %d exited without a clean shutdown", info.PID)
 		}
-		check.Advice = "Start it: jobs-collector -d" + c.opts.CommandSuffix
+		check.Advice = "Start it: jobs-collector run -d" + c.opts.CommandSuffix
 	default:
 		started := c.startedAt()
 		changed, err := os.Stat(c.opts.ConfigPath)

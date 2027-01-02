@@ -108,6 +108,12 @@ the daemon binary; state and spool paths always come from the config file.
 | `just run once <config>` | Validate visibly, then run one cycle and exit (full pass first while backfill is pending) |
 | `just run full <config>` | Validate visibly, then force one full pass and exit (`--once --full`) |
 | `just run [--config <path>] [--source <id>] [--fresh] <posting-url>` | Run one targeted posting URL through the real online pipeline (live delivery/notifications for allowed targets; filtered targets suppress them; `--fresh` uses isolated temporary state/spool and re-emits even if seen) |
+| `just run -d [--config <path>]` | Start the daemon in the background |
+| `just doctor [config] [--json]` | Check the daemon, configuration, delivery, storage and network |
+| `just stop [config]` | Stop the background daemon and wait for it |
+| `just logs [config] [-f]` | Show or follow the background log |
+| `just smoke` | Start, check and stop a background daemon against a local fake site, with notifications off |
+| `just install` | Build, then install the binary and systemd unit (uses `sudo`; `DESTDIR=<dir>` stages without it); starts nothing |
 | `just notify-test [config] [--url URL] [--type TYPE]` | Send one realistic notification of the selected type; `--list` shows all types |
 | `just release` | Interactive wizard to publish a GitHub release via `gh` (tag, notes, pre-release, optional binary) |
 | `just clean` | Remove `bin/` |
@@ -145,7 +151,7 @@ with discovery `"targeted"`.
 ### Background mode and health
 
 ```sh
-bin/jobs-collector -d            # start in the background; returns once it is up
+bin/jobs-collector run -d        # start in the background; returns once it is up
 bin/jobs-collector doctor        # what is healthy, and what to fix (--json for scripts)
 bin/jobs-collector logs -f       # follow the background log
 bin/jobs-collector stop          # shut down cleanly and wait; never force-kills
@@ -154,8 +160,8 @@ bin/jobs-collector stop          # shut down cleanly and wait; never force-kills
 The background log is `{paths.state_dir}/jobs-collector.log`, rotated at 10 MiB
 with one old file. `doctor` only looks: it connects to the job sites, NATS and
 ntfy but scrapes, publishes and sends nothing, and exits `1` when something is
-broken, including when the daemon is not running. `-d` does not survive a
-reboot; for that, install `deploy/jobs-collector.service` (see
+broken, including when the daemon is not running. `run -d` does not survive a
+reboot; for that, install `svc/jobs-collector.service` (see
 `docs/INSTALL.md`). All four accept `--config <path>`.
 
 On an interactive terminal, daemon logs render inline as human-readable lines

@@ -97,7 +97,7 @@ func TestDaemonNotRunning(t *testing.T) {
 	want(t, checks, "state_dir", OK, "will be created")
 	want(t, checks, "source:rbc", OK, "reachable")
 	want(t, checks, "notify:0", OK, "reachable")
-	if report.Status != Fail || checks["daemon"].Advice != "Start it: jobs-collector -d --config c.json" {
+	if report.Status != Fail || checks["daemon"].Advice != "Start it: jobs-collector run -d --config c.json" {
 		t.Fatalf("status %s advice %q", report.Status, checks["daemon"].Advice)
 	}
 	if _, err := os.Stat(cfg.Paths.StateDir); !os.IsNotExist(err) {

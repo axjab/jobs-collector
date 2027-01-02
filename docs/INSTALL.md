@@ -1,8 +1,8 @@
 # jobs-collector installation playbook
 
 Scope: install the daemon from source on a Linux host with systemd. The repo
-ships the systemd unit (`deploy/jobs-collector.service`) but no installer
-(installation on other hosts is roadmap work), so steps marked
+ships the systemd unit (`svc/jobs-collector.service`) and `just install`, which
+installs the binary and unit (steps 4 and 7) and nothing else. Steps marked
 **[admin-created]** are files you install or create by hand. Only the daemon binary and config are required; NATS and
 ntfy are optional.
 
@@ -65,6 +65,8 @@ Spool consumers must treat it as read-only; see the spool consumer contract in
 `docs/SPEC.md`.
 
 ## 4. Install the binary
+
+`just install` does this step and step 7. By hand:
 
 ```sh
 sudo install -m 0755 -o root -g root bin/jobs-collector /usr/local/bin/jobs-collector
@@ -182,10 +184,10 @@ just notify-test /etc/jobs-collector/config.yaml --type anomaly
 ## 7. Create the systemd unit **[admin-created]**
 
 From the source checkout, install the unit shipped in
-`deploy/jobs-collector.service` as `/etc/systemd/system/jobs-collector.service`:
+`svc/jobs-collector.service` as `/etc/systemd/system/jobs-collector.service`:
 
 ```sh
-sudo install -m 0644 deploy/jobs-collector.service /etc/systemd/system/
+sudo install -m 0644 svc/jobs-collector.service /etc/systemd/system/
 ```
 
 Notes:

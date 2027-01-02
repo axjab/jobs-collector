@@ -14,7 +14,7 @@ import (
 	"jobscollector/internal/state"
 )
 
-// TestMain lets the test binary act as the background child that -d starts.
+// TestMain lets the test binary act as the background child that run -d starts.
 func TestMain(m *testing.M) {
 	if os.Getenv("JOBS_COLLECTOR_TEST_MAIN") == "1" {
 		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -29,9 +29,10 @@ func TestRunBackgroundUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"validate", "-d"}, "-d is only valid when starting the daemon"},
-		{[]string{"stop", "-d"}, "-d is only valid when starting the daemon"},
-		{[]string{"-d", "--once"}, "-d cannot be used with --once or --full"},
+		{[]string{"validate", "-d"}, "-d is only valid with run"},
+		{[]string{"stop", "-d"}, "-d is only valid with run"},
+		{[]string{"-d"}, "-d is only valid with run"},
+		{[]string{"run", "-d", "--once"}, "-d cannot be used with --once or --full"},
 		{[]string{"run", "-d", "--full"}, "-d cannot be used with --once or --full"},
 		{[]string{"run", "-d", "https://jobs.rbc.com/x"}, "-d cannot be used with a posting URL"},
 		{[]string{"run", "--json"}, "--json is only valid with doctor"},
@@ -90,9 +91,9 @@ func TestBackgroundStartStop(t *testing.T) {
 	stateDir := filepath.Join(dir, "state")
 	t.Cleanup(func() { runCLI("stop", "--config", config) })
 
-	code, stdout, stderr := runCLI("-d", "--config", config)
+	code, stdout, stderr := runCLI("run", "-d", "--config", config)
 	if code != 0 {
-		t.Fatalf("-d exit = %d; stderr=%q", code, stderr)
+		t.Fatalf("run -d exit = %d; stderr=%q", code, stderr)
 	}
 	if !regexp.MustCompile(`running in background \(pid \d+\)`).MatchString(stdout) {
 		t.Fatalf("-d stdout = %q", stdout)
@@ -136,13 +137,13 @@ func TestBackgroundStartFailureIsReported(t *testing.T) {
 	config := writeBackgroundConfig(t, dir, listener.Addr().String())
 	t.Cleanup(func() { runCLI("stop", "--config", config) })
 
-	code, stdout, stderr := runCLI("-d", "--config", config)
+	code, stdout, stderr := runCLI("run", "-d", "--config", config)
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "listen health.addr") {
 		t.Fatalf("-d = %d, %q %q", code, stdout, stderr)
 	}
 }
 
-// A stop that arrives while startup is still connecting must not let -d report
+// A stop that arrives while startup is still connecting must not let run -d report
 // a daemon that is about to exit.
 func TestBackgroundStopDuringStartup(t *testing.T) {
 	t.Setenv("JOBS_COLLECTOR_TEST_MAIN", "1")
@@ -177,7 +178,7 @@ func TestBackgroundStopDuringStartup(t *testing.T) {
 	t.Cleanup(func() { runCLI("stop", "--config", config) })
 	t.Cleanup(func() { _ = listener.Close() })
 
-	code, stdout, stderr := runCLI("-d", "--config", config)
+	code, stdout, stderr := runCLI("run", "-d", "--config", config)
 	if code != 1 || stdout != "" || !strings.Contains(stderr, "stopped before startup finished") {
 		t.Fatalf("-d = %d, %q %q", code, stdout, stderr)
 	}

@@ -27,7 +27,7 @@ type LockInfo struct {
 	StartedAt  string `json:"started_at"`            // daemon.formatTime layout
 	Mode       string `json:"mode"`                  // ModeDaemon | ModeOnce | ModeTargeted
 	HealthAddr string `json:"health_addr,omitempty"` // actual bound address
-	LogPath    string `json:"log_path,omitempty"`    // non-empty only for -d
+	LogPath    string `json:"log_path,omitempty"`    // non-empty only for run -d
 }
 
 // LockStatus is a point-in-time view of the state lock.
