@@ -300,11 +300,11 @@ func TestMatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			m := New(tc.filter)
-			got := m.Matches(tc.posting, Distance{})
+			got := m.Matches(tc.posting, nil)
 			if got != tc.want {
 				t.Fatalf("Matches() = %v, want %v", got, tc.want)
 			}
-			if exp := m.Explain(tc.posting, Distance{}); exp.Allowed != got {
+			if exp := m.Explain(tc.posting, nil); exp.Allowed != got {
 				t.Fatalf("Explain().Allowed = %v, want %v (explanation %+v)", exp.Allowed, got, exp)
 			}
 		})
@@ -313,10 +313,10 @@ func TestMatches(t *testing.T) {
 
 func TestMatchesNilReceiver(t *testing.T) {
 	var m *Matcher
-	if !m.Matches(event.Job{}, Distance{}) {
+	if !m.Matches(event.Job{}, nil) {
 		t.Fatal("nil matcher must match every posting")
 	}
-	exp := m.Explain(event.Job{}, Distance{})
+	exp := m.Explain(event.Job{}, nil)
 	if !exp.Allowed || exp.Reason != "allowed" ||
 		exp.Include == nil || exp.Exclude == nil ||
 		len(exp.Include) != 0 || len(exp.Exclude) != 0 {
@@ -341,7 +341,7 @@ func checkConditions(t *testing.T, got, want []ConditionResult) {
 
 func TestExplainConditions(t *testing.T) {
 	t.Run("match all matcher", func(t *testing.T) {
-		exp := New(config.FilterConfig{}).Explain(event.Job{}, Distance{})
+		exp := New(config.FilterConfig{}).Explain(event.Job{}, nil)
 		if !exp.Allowed || exp.Reason != "allowed" ||
 			exp.Include == nil || exp.Exclude == nil ||
 			len(exp.Include) != 0 || len(exp.Exclude) != 0 {
@@ -360,7 +360,7 @@ func TestExplainConditions(t *testing.T) {
 		exp := m.Explain(event.Job{
 			Title:     "Analyst",
 			Locations: []event.Location{{City: new("Ottawa")}},
-		}, Distance{})
+		}, nil)
 		if !exp.Allowed || exp.Reason != "allowed" {
 			t.Fatalf("explanation = %+v", exp)
 		}
@@ -387,7 +387,7 @@ func TestExplainConditions(t *testing.T) {
 		exp := m.Explain(event.Job{
 			Title:   "Senior Engineer",
 			Company: event.Company{Name: new("ACME")},
-		}, Distance{})
+		}, nil)
 		if exp.Allowed || exp.Reason != "no_include_match" {
 			t.Fatalf("explanation = %+v", exp)
 		}
@@ -415,7 +415,7 @@ func TestExplainConditions(t *testing.T) {
 		exp := m.Explain(event.Job{
 			Title:     "Manager Analyst",
 			Locations: []event.Location{{City: new("Toronto")}},
-		}, Distance{})
+		}, nil)
 		if exp.Allowed || exp.Reason != "excluded" {
 			t.Fatalf("explanation = %+v", exp)
 		}
@@ -433,7 +433,7 @@ func TestExplainConditions(t *testing.T) {
 		m := New(config.FilterConfig{
 			Exclude: []config.FilterCondition{cond(config.FilterFieldTitle, "manager")},
 		})
-		exp := m.Explain(title("Analyst"), Distance{})
+		exp := m.Explain(title("Analyst"), nil)
 		if !exp.Allowed || exp.Reason != "allowed" {
 			t.Fatalf("explanation = %+v", exp)
 		}
@@ -457,7 +457,7 @@ func TestExplainConditions(t *testing.T) {
 		exp := m.Explain(event.Job{
 			Title:       "Analyst",
 			Description: new(body + " " + token),
-		}, Distance{})
+		}, nil)
 		if !exp.Allowed || exp.Reason != "allowed" {
 			t.Fatalf("explanation = %+v", exp)
 		}
@@ -485,24 +485,21 @@ func TestMatchesDistance(t *testing.T) {
 	m := New(config.FilterConfig{
 		Include: []config.FilterCondition{{Field: config.FilterFieldDistance, Within: new(600)}},
 	})
-	const outside = "outside ON and not remote in Canada"
-	const away = "; " + outside
 	for name, tc := range map[string]struct {
-		d      Distance
+		km     *float64
 		want   bool
 		detail string
 	}{
-		"unknown":   {Distance{Local: true}, false, "distance unknown"},
-		"zero":      {Distance{new(0.0), true, outside}, true, "600 >= 0 km"},
-		"limit":     {Distance{new(600.0), true, outside}, true, "600 >= 600 km"},
-		"beyond":    {Distance{new(600.1), true, outside}, false, "600 < 600.1 km"},
-		"far away":  {Distance{new(14633.0), false, outside}, false, "600 < 14633 km" + away},
-		"not local": {Distance{new(2.1), false, outside}, false, "600 >= 2.1 km" + away},
+		"unknown":  {nil, false, "distance unknown"},
+		"zero":     {new(0.0), true, "600 >= 0 km"},
+		"limit":    {new(600.0), true, "600 >= 600 km"},
+		"beyond":   {new(600.1), false, "600 < 600.1 km"},
+		"far away": {new(14633.0), false, "600 < 14633 km"},
 	} {
-		if got := m.Matches(event.Job{}, tc.d); got != tc.want {
+		if got := m.Matches(event.Job{}, tc.km); got != tc.want {
 			t.Errorf("%s: Matches = %v, want %v", name, got, tc.want)
 		}
-		checkConditions(t, m.Explain(event.Job{}, tc.d).Include, []ConditionResult{
+		checkConditions(t, m.Explain(event.Job{}, tc.km).Include, []ConditionResult{
 			{Index: 0, Field: "distance", Matcher: "within", Matched: tc.want, Detail: tc.detail},
 		})
 	}

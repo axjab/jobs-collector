@@ -10,7 +10,7 @@ func TestLoadDistanceFilter(t *testing.T) {
 		return strings.Replace(validYAMLConfig, "sources:\n", settings+"sources:\n", 1)
 	}
 	const distance = "filter:\n  include:\n    - { field: distance, within: 100 }\n"
-	const ottawa = "home: { lat: 45.4112, lon: -75.6981, country: CA, region: ON }\n"
+	const ottawa = "home: { lat: 45.4112, lon: -75.6981, country: CA }\n"
 	const onlyWithin = `config: filter.include[0]: field "distance" requires only within, a whole number of kilometres >= 1`
 
 	cfg, err := Load(writeTempYAML(t, ".yaml", withSettings(ottawa+distance)))

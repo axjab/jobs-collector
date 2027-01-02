@@ -33,21 +33,11 @@ func TestDistanceFilterEmitsNearbyPosting(t *testing.T) {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
 	cfg.Polling.BackfillEmit = true
-	cfg.Home = proximity.Settings{Lat: new(45.4112), Lon: new(-75.6981), Country: "CA", Region: "ON"}
+	cfg.Home = proximity.Settings{Lat: new(45.4112), Lon: new(-75.6981), Country: "CA"}
 	cfg.Filter = config.FilterConfig{Include: []config.FilterCondition{{Field: config.FilterFieldDistance, Within: new(100)}}}
 	seedState(t, cfg, nil)
 
-	// Gatineau is a few kilometres away but outside the home province.
-	towns := townProvider("Brockville", "Toronto", "Gatineau")
-	ontario := towns.enrichFunc
-	towns.enrichFunc = func(item source.Item) (event.Job, error) {
-		j, err := ontario(item)
-		if item.Title == "Gatineau" {
-			j.Locations[0].Region = new("QC")
-		}
-		return j, err
-	}
-	providers := map[string]source.Provider{"alpha": towns}
+	providers := map[string]source.Provider{"alpha": townProvider("Brockville", "Toronto")}
 	runProvidersCycle(t, cfg, providers, true, false, newFakeClock())
 
 	files := spoolFiles(t, cfg)
@@ -59,11 +49,8 @@ func TestDistanceFilterEmitsNearbyPosting(t *testing.T) {
 	if e.Job.Title != "Brockville" || e.Remote != nil || e.DistanceKM == nil || math.Abs(*e.DistanceKM-91.2) > 0.3 {
 		t.Fatalf("event = %+v", e)
 	}
-	st := readStateFile(t, cfg)
-	for _, id := range []string{"alpha:2", "alpha:3"} {
-		if st.Seen[id].DeliveryStatus != state.StatusFiltered {
-			t.Fatalf("%s seen = %+v", id, st.Seen[id])
-		}
+	if st := readStateFile(t, cfg); st.Seen["alpha:2"].DeliveryStatus != state.StatusFiltered {
+		t.Fatalf("Toronto seen = %+v", st.Seen["alpha:2"])
 	}
 }
 

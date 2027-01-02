@@ -40,14 +40,6 @@ type ConditionResult struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
-// Distance is a posting's distance from home. Only a local posting, one remote
-// in Canada or located in the home province, can match a distance condition.
-type Distance struct {
-	KM      *float64 // nil when unknown
-	Local   bool
-	Outside string // why a posting is not local, such as "outside ON and not remote in Canada"
-}
-
 // Explanation is the wire-safe result of evaluating every configured include
 // and exclude condition against a posting.
 type Explanation struct {
@@ -118,15 +110,16 @@ func compileConditions(conds []config.FilterCondition) []compiledCondition {
 
 // Matches returns true when include conditions allow the posting (all postings
 // are allowed when no include conditions exist) and no exclude condition
-// matches. Denials win over allows.
-func (m *Matcher) Matches(posting event.Job, d Distance) bool {
+// matches. Denials win over allows. km is the posting's distance from home, nil
+// when unknown.
+func (m *Matcher) Matches(posting event.Job, km *float64) bool {
 	if m == nil || m.matchAll {
 		return true
 	}
 	if len(m.include) > 0 {
 		allowed := false
 		for i := range m.include {
-			if m.include[i].matches(posting, d) {
+			if m.include[i].matches(posting, km) {
 				allowed = true
 				break
 			}
@@ -136,7 +129,7 @@ func (m *Matcher) Matches(posting event.Job, d Distance) bool {
 		}
 	}
 	for i := range m.exclude {
-		if m.exclude[i].matches(posting, d) {
+		if m.exclude[i].matches(posting, km) {
 			return false
 		}
 	}
@@ -145,7 +138,7 @@ func (m *Matcher) Matches(posting event.Job, d Distance) bool {
 
 // Explain evaluates every configured include and exclude condition without
 // short-circuiting and returns a token-free explanation of the decision.
-func (m *Matcher) Explain(posting event.Job, d Distance) Explanation {
+func (m *Matcher) Explain(posting event.Job, km *float64) Explanation {
 	exp := Explanation{
 		Include: make([]ConditionResult, 0),
 		Exclude: make([]ConditionResult, 0),
@@ -157,7 +150,7 @@ func (m *Matcher) Explain(posting event.Job, d Distance) Explanation {
 	}
 	includeOK := len(m.include) == 0
 	for i := range m.include {
-		res := m.include[i].result(i, posting, d)
+		res := m.include[i].result(i, posting, km)
 		exp.Include = append(exp.Include, res)
 		if res.Matched {
 			includeOK = true
@@ -165,7 +158,7 @@ func (m *Matcher) Explain(posting event.Job, d Distance) Explanation {
 	}
 	excluded := false
 	for i := range m.exclude {
-		res := m.exclude[i].result(i, posting, d)
+		res := m.exclude[i].result(i, posting, km)
 		exp.Exclude = append(exp.Exclude, res)
 		if res.Matched {
 			excluded = true
@@ -183,40 +176,36 @@ func (m *Matcher) Explain(posting event.Job, d Distance) Explanation {
 	return exp
 }
 
-func (c compiledCondition) result(index int, posting event.Job, d Distance) ConditionResult {
+func (c compiledCondition) result(index int, posting event.Job, km *float64) ConditionResult {
 	res := ConditionResult{
 		Index:   index,
 		Field:   c.field,
 		Matcher: c.matcher,
-		Matched: c.matches(posting, d),
+		Matched: c.matches(posting, km),
 	}
 	if c.kind == fieldDistance {
-		res.Detail = c.compare(d)
+		res.Detail = c.compare(km)
 	}
 	return res
 }
 
 // compare words a distance condition's outcome, such as "600 < 14633 km".
-func (c compiledCondition) compare(d Distance) string {
-	if d.KM == nil {
+func (c compiledCondition) compare(km *float64) string {
+	if km == nil {
 		return "distance unknown"
 	}
 	op := " >= "
-	if c.within < *d.KM {
+	if c.within < *km {
 		op = " < "
 	}
-	s := formatKM(c.within) + op + formatKM(*d.KM) + " km"
-	if !d.Local {
-		s += "; " + d.Outside
-	}
-	return s
+	return formatKM(c.within) + op + formatKM(*km) + " km"
 }
 
 func formatKM(km float64) string {
 	return strconv.FormatFloat(km, 'f', -1, 64)
 }
 
-func (c compiledCondition) matches(posting event.Job, d Distance) bool {
+func (c compiledCondition) matches(posting event.Job, km *float64) bool {
 	switch c.kind {
 	case fieldTitle:
 		return textContains(&posting.Title, c.tokens)
@@ -247,7 +236,7 @@ func (c compiledCondition) matches(posting event.Job, d Distance) bool {
 		}
 		return false
 	case fieldDistance:
-		return d.Local && d.KM != nil && *d.KM <= c.within
+		return km != nil && *km <= c.within
 	default:
 		return false
 	}

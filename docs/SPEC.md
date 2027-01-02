@@ -356,8 +356,7 @@ exactly one matcher:
   `onsite`, `hybrid`, or `remote` values.
 - `distance` requires only `within`, a whole number of kilometres of at least 1,
   and needs the top-level `home` mapping: `lat` and `lon` in decimal degrees and
-  `country`, an ISO 3166-1 alpha-2 code, are required; `region`, a province or
-  state code accepted for `CA` and `US` only, is optional. Each key has an
+  `country`, an ISO 3166-1 alpha-2 code, are required. Each key has an
   override such as `JOBS_COLLECTOR_HOME_LAT`.
 
 Unknown keys, unknown fields, both or neither matcher for a condition, empty
@@ -638,10 +637,8 @@ newline:
   when the title, a location text or the description mentions remote work, else
   `null`.
 - `distance_km` is the straight-line distance from `home`, rounded to 0.1 km.
-  A posting is local when it is remote with a location in `home.country`, or
-  located in `home.region` (anywhere in `home.country` without one). A local
-  remote posting is at 0; otherwise the distance is to the nearest local
-  location or, without one, to the nearest location anywhere. It is `null`
+  A remote posting with a location in `home.country` is at 0; otherwise the
+  distance is to the nearest location. It is `null`
   without `home` or when no location can be placed.
 - Places come from embedded GeoNames lists: Canadian towns and postal prefixes,
   and places of more than 500 people elsewhere. A location needs a country, as
@@ -721,9 +718,8 @@ Evaluation order is include matching followed by exclusion checking:
   condition neither allows nor excludes RBC postings; catching RBC remote
   wording requires an explicit `description_text` filter, which is noisy because
   it matches untrusted body text.
-- `distance` matches when `distance_km` is at most `within` and the posting is
-  local (see Event contract). Any other posting never matches, however short its
-  distance.
+- `distance` matches when `distance_km` is at most `within`; `null` never
+  matches.
 - Exclusions over broad text are durable: excluding title `manager` suppresses
   `Manager & Analyst`, and excluding description `remote` suppresses wording
   such as "this is not remote".

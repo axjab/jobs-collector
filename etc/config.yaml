@@ -12,7 +12,6 @@ home:
   lat: 45.4112
   lon: -75.6981
   country: CA # ISO code; remote jobs here count as distance 0
-  region: ON  # optional, CA or US only: keep on-site jobs in this province/state
 
 # Optional /health listener; set to health: {} (or leave addr empty) to disable it.
 health: { addr: "127.0.0.1:8080" }

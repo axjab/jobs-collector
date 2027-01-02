@@ -48,35 +48,28 @@ var remoteRE = regexp.MustCompile(`(?i)\bremote|\bwork(ing)?[\s\p{Z}-]+from[\s\p
 
 type point struct{ lat, lon float64 }
 
-// place is a listed town with the province or US state it is in; the region is
-// empty elsewhere.
-type place struct {
-	region string
-	point
-}
-
 // townKey names a town within a region; an empty region is the first listed
 // town of that name in the country.
 type townKey struct{ region, name string }
 
 type gazetteer struct {
-	places map[townKey]place
+	places map[townKey]point
 	postal map[string]point
 }
 
-func addFirst(m map[townKey]place, key townKey, p place) {
+func addFirst(m map[townKey]point, key townKey, p point) {
 	if _, ok := m[key]; !ok {
 		m[key] = p
 	}
 }
 
 var loadCanada = sync.OnceValue(func() *gazetteer {
-	g := &gazetteer{places: map[townKey]place{}, postal: map[string]point{}}
+	g := &gazetteer{places: map[townKey]point{}, postal: map[string]point{}}
 	for line := range strings.Lines(placesTSV) {
 		f := fields(line, 4)
 		name := normalizeName(f[1])
-		at := place{f[0], parsePoint(f[2], f[3])}
-		addFirst(g.places, townKey{at.region, name}, at)
+		at := parsePoint(f[2], f[3])
+		addFirst(g.places, townKey{f[0], name}, at)
 		addFirst(g.places, townKey{name: name}, at)
 	}
 	for line := range strings.Lines(postalTSV) {
@@ -89,17 +82,17 @@ var loadCanada = sync.OnceValue(func() *gazetteer {
 var (
 	worldMu sync.Mutex
 	// worldTowns holds the countries looked up so far: postings name few.
-	worldTowns = map[string]map[townKey]place{}
+	worldTowns = map[string]map[townKey]point{}
 )
 
 // townsAbroad returns the listed towns of a country other than Canada.
-func townsAbroad(country string) map[townKey]place {
+func townsAbroad(country string) map[townKey]point {
 	worldMu.Lock()
 	defer worldMu.Unlock()
 	if towns, ok := worldTowns[country]; ok {
 		return towns
 	}
-	towns := map[townKey]place{}
+	towns := map[townKey]point{}
 	prefix := country + "\t"
 	for line := range strings.Lines(worldTSV) {
 		if !strings.HasPrefix(line, prefix) {
@@ -110,10 +103,10 @@ func townsAbroad(country string) map[townKey]place {
 		if name == "" {
 			continue
 		}
-		at := place{f[1], parsePoint(f[3], f[4])}
+		at := parsePoint(f[3], f[4])
 		addFirst(towns, townKey{name: name}, at)
-		if at.region != "" {
-			addFirst(towns, townKey{at.region, name}, at)
+		if f[1] != "" {
+			addFirst(towns, townKey{f[1], name}, at)
 		}
 	}
 	worldTowns[country] = towns
@@ -215,15 +208,12 @@ type Settings struct {
 	Lon *float64 `json:"lon"`
 	// Country is an ISO 3166-1 alpha-2 code; remote jobs there are at 0 km.
 	Country string `json:"country"`
-	// Region optionally limits on-site jobs to a Canadian province or US state.
-	Region string `json:"region"`
 }
 
 // Home is where distances are measured from.
 type Home struct {
 	point
-	country, region string
-	countryName     string
+	country string
 }
 
 // NewHome validates s. The zero Settings is no home and returns nil.
@@ -237,82 +227,42 @@ func NewHome(s Settings) (*Home, error) {
 	if !(*s.Lat >= -90 && *s.Lat <= 90 && *s.Lon >= -180 && *s.Lon <= 180) {
 		return nil, errors.New("home: lat must be between -90 and 90 and lon between -180 and 180")
 	}
-	names := loadNames()
-	name, ok := names.countries[s.Country]
-	if !ok {
+	if _, ok := loadNames().countries[s.Country]; !ok {
 		return nil, fmt.Errorf("home: country %q is not an ISO 3166-1 alpha-2 code, such as CA or US", s.Country)
 	}
-	if s.Region != "" {
-		switch s.Country {
-		case countryCanada:
-			ok = canadianRegions[s.Region]
-		case countryUS:
-			ok = names.states[s.Region]
-		default:
-			return nil, errors.New("home: region is only supported for CA and US")
-		}
-		if !ok {
-			return nil, fmt.Errorf("home: region %q is not a province or state code of %s", s.Region, s.Country)
-		}
-	}
-	return &Home{point{*s.Lat, *s.Lon}, s.Country, s.Region, name}, nil
+	return &Home{point{*s.Lat, *s.Lon}, s.Country}, nil
 }
 
-// Outside words why an on-site or remote posting is not local, such as
-// "outside ON and not remote in Canada". A nil Home returns "".
-func (h *Home) Outside() string {
-	if h == nil {
-		return ""
-	}
-	area := h.region
-	if area == "" {
-		area = h.countryName
-	}
-	return "outside " + area + " and not remote in " + h.countryName
-}
-
-// Assess returns an event's remote and distance_km values, and whether the
-// posting is local: remote in the home country, or located in the home region
-// (the home country when no region is set). Only a local posting can match a
-// distance filter. A nil Home is valid.
+// Assess returns an event's remote and distance_km values. A nil Home is valid.
 //
 // A remote posting with a location in the home country is at distance 0. Any
-// other posting is measured to its nearest local location or, without one, to
-// its nearest location anywhere.
-func (h *Home) Assess(job event.Job) (remote *string, km *float64, local bool) {
+// other posting is measured to its nearest location.
+func (h *Home) Assess(job event.Job) (remote *string, km *float64) {
 	remote = remoteness(job)
 	if h == nil {
-		return remote, nil, false
+		return remote, nil
 	}
 	if remote != nil {
 		for _, loc := range job.Locations {
 			if countryFor(loc, job.Locations[0]) == h.country {
-				return remote, new(0.0), true
+				return remote, new(0.0)
 			}
 		}
 	}
-	var nearby, anywhere *float64
 	for _, loc := range job.Locations {
 		country := countryFor(loc, job.Locations[0])
 		if country == "" {
 			continue
 		}
-		at, ok := locate(loc, country)
+		p, ok := locate(loc, country)
 		if !ok {
 			continue
 		}
-		d := h.distanceKM(at.point)
-		if anywhere == nil || d < *anywhere {
-			anywhere = &d
-		}
-		if country == h.country && (h.region == "" || at.region == h.region) && (nearby == nil || d < *nearby) {
-			nearby = &d
+		if d := h.distanceKM(p); km == nil || d < *km {
+			km = &d
 		}
 	}
-	if remote == nil && nearby != nil {
-		return nil, nearby, true
-	}
-	return remote, anywhere, false
+	return remote, km
 }
 
 func remoteness(job event.Job) *string {
@@ -400,7 +350,7 @@ func usState(loc event.Location) string {
 
 // locate finds a location by town name within its stated province or state. A
 // Canadian location with a region falls back to its postal prefix.
-func locate(loc event.Location, country string) (place, bool) {
+func locate(loc event.Location, country string) (point, bool) {
 	name := townName(loc)
 	switch country {
 	case countryCanada:
@@ -413,14 +363,14 @@ func locate(loc event.Location, country string) (place, bool) {
 			return at, true
 		}
 		if region == "" || loc.PostalCode == nil {
-			return place{}, false
+			return point{}, false
 		}
 		code := strings.ToUpper(strings.ReplaceAll(*loc.PostalCode, " ", ""))
 		if len(code) < 3 {
-			return place{}, false
+			return point{}, false
 		}
 		p, ok := g.postal[code[:3]]
-		return place{region, p}, ok
+		return p, ok
 	case countryUS:
 		at, ok := townsAbroad(country)[townKey{usState(loc), name}]
 		return at, ok

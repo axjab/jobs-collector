@@ -4,11 +4,59 @@ Watch configured job sources through small Go adapters, dedup postings by
 source-qualified identity (`<source>:<external-id>`), perform bounded detail
 enrichment, and emit one immutable JSON event per new posting. Delivery is
 at-least-once with a configurable deadline: the default local spool with an
-optional hook, or an optional NATS JetStream sink. RBC and Scotiabank adapters
-are implemented; the daemon itself is provider-neutral. Best-effort
-notifications can be sent to configured channels (ntfy is implemented).
-Contracts are authoritative in `docs/SPEC.md`; installation steps are in
-`docs/INSTALL.md`.
+optional hook, or an optional NATS JetStream sink. The daemon itself is
+provider-neutral. Contracts are authoritative in `docs/SPEC.md`; installation
+steps are in `docs/INSTALL.md`.
+
+## Features
+
+- **Job sources:** RBC, Scotiabank, Workday sites (TD, BMO, CIBC, Desjardins)
+  and Avature (National Bank).
+- **Only new postings:** each posting is announced once, with its details
+  fetched and its description converted to Markdown.
+- **Filtering:** keep or drop postings by title, company, description, location,
+  work mode or [distance from home](#distance-from-home). The filter file
+  reloads without a restart.
+- **Distance and remote:** every event says how far the job is (`distance_km`)
+  and whether it looks remote (`remote`), anywhere in the world.
+- **Delivery:** local JSON files with an optional hook, or NATS JetStream, with
+  retries.
+- **Notifications:** best-effort ntfy messages for new postings and problems.
+- **Operations:** run in the foreground or background, check health with
+  `doctor`, and try a single posting URL through the whole pipeline.
+
+## Distance from home
+
+Tell the daemon where you live, in the config file:
+
+```yaml
+home:
+  lat: 45.4112      # your own coordinates
+  lon: -75.6981
+  country: CA       # two-letter country code
+```
+
+Then limit postings in the filter file:
+
+```yaml
+include:
+  - { field: distance, within: 100 } # km
+```
+
+A job passes when it is within the limit, even across a state or national
+border. A remote job with a location in your `country` counts as 0 km.
+
+- A posting with several locations counts the closest one.
+- `include` lines are alternatives: a posting matching any one of them passes.
+- Distances are straight lines to the centre of the job's town, not to its
+  street address.
+- A job whose town can't be placed has `distance_km: null` and does not pass.
+- The place lists are built in, so nothing is looked up online.
+
+To see why a posting was kept or dropped, run it on its own:
+`just run --fresh <posting-url>` (a posting that passes is really delivered and
+notified). The log shows the comparison, such as
+`100 < 3454.5 km`.
 
 ## Architecture
 
@@ -170,7 +218,8 @@ for one hour (`notifications.anomaly_cooldown_seconds`), and the recurring
 
 Optional posting filtering is configured under inline `filter` with `include`
 and `exclude` condition lists using `field` plus `containing` for text fields or
-`one_of` for `work_mode`; exclusions win over includes. Alternatively set
+`one_of` for `work_mode`, or `within` for `distance`; exclusions win over
+includes. Alternatively set
 `filter_file` to a standalone file containing the same mapping, for example
 `./filter.yaml` or `./filter.yml`; it is loaded at startup and hot-reloaded at
 each pass boundary (invalid or missing updates keep the previous filter and log

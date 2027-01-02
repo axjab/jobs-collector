@@ -19,7 +19,6 @@ import (
 	"jobscollector/internal/config"
 	"jobscollector/internal/deliver"
 	"jobscollector/internal/event"
-	"jobscollector/internal/filter"
 	"jobscollector/internal/natsdeliver"
 	"jobscollector/internal/notify"
 	"jobscollector/internal/proximity"
@@ -830,15 +829,14 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 	}
 
 	nowStr := formatTime(now)
-	remote, distanceKM, local := r.home.Assess(posting)
-	distance := filter.Distance{KM: distanceKM, Local: local, Outside: r.home.Outside()}
+	remote, distanceKM := r.home.Assess(posting)
 	allowed := false
 	if r.explainFilter {
-		explanation := r.filter.Explain(posting, distance)
+		explanation := r.filter.Explain(posting, distanceKM)
 		allowed = explanation.Allowed
 		r.logFilterEvaluation(sourceID, item.ID, posting, remote, distanceKM, detailOK, explanation)
 	} else {
-		allowed = r.filter.Matches(posting, distance)
+		allowed = r.filter.Matches(posting, distanceKM)
 	}
 	if !allowed {
 		r.st.State().Seen[item.ID] = state.SeenEntry{

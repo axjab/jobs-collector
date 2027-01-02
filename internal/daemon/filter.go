@@ -70,7 +70,7 @@ func newFilterReloader(path string, initial config.FilterConfig) *filterReloader
 	return f
 }
 
-func (f *filterReloader) Matches(posting event.Job, d filter.Distance) bool {
+func (f *filterReloader) Matches(posting event.Job, km *float64) bool {
 	if f == nil {
 		return true
 	}
@@ -78,18 +78,18 @@ func (f *filterReloader) Matches(posting event.Job, d filter.Distance) bool {
 	if m == nil {
 		return true
 	}
-	return m.Matches(posting, d)
+	return m.Matches(posting, km)
 }
 
-func (f *filterReloader) Explain(posting event.Job, d filter.Distance) filter.Explanation {
+func (f *filterReloader) Explain(posting event.Job, km *float64) filter.Explanation {
 	var m *filter.Matcher
 	if f != nil {
 		m = f.current.Load()
 	}
 	if m == nil {
-		return (*filter.Matcher)(nil).Explain(posting, d)
+		return (*filter.Matcher)(nil).Explain(posting, km)
 	}
-	return m.Explain(posting, d)
+	return m.Explain(posting, km)
 }
 
 // reloadIfChanged checks the filter file at a pass boundary. It only replaces
