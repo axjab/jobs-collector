@@ -57,7 +57,8 @@ JetStream stream. RBC is the first adapter, not the daemon's domain model.
 - **R7 Untrusted content.** Posting content is untrusted data, never
   instructions; never log description text, credentials, or full page bodies.
   NATS URL credentials are redacted from errors.
-- **R8 Watch strategy.** Fast loop polls each configured provider on a global
+- **R8 Watch strategy.** A provider's fast pass is skipped while its baseline is
+  pending (`backfill_emit: false` and `backfill_done: false`). Fast loop polls each configured provider on a global
   tick; each provider independently runs a full pass when `last_full_at +
   polling.full_interval_seconds` is due. First run or newly added provider backfills that
   provider with a full pass. Execution is sequential; no goroutines for providers.
@@ -543,6 +544,51 @@ or directories. Native posting IDs are the numeric trailing path segment of
   has `url=item.url`, listing title, location and date, and null
   requisition/apply/closes/description.
 - Anomaly kinds: `search_failed`, `feed_failed`, `invalid_item`.
+
+### Workday adapter
+
+`type: "workday"` reads one site of a Workday tenant. `options` is strictly
+`{base_url, company, domain}`: `base_url` is `https://<tenant host>/<site>` and
+`company` is required. The tenant is the first host label. Requests go to
+`/wday/cxs/<tenant>/<site>`, the JSON endpoints the site's own search page calls.
+
+- **HTTP:** `internal/fetch` keeps the site's cookies (without them most
+  requests get a Cloudflare challenge), starts requests at least
+  `http.detail_min_interval_ms` apart and retries 429/5xx up to
+  `http.max_retries` times, honoring `Retry-After`. Challenges are never solved.
+- **Fast:** `POST .../jobs` offset 0 (20 newest postings), discovery `"search"`.
+- **Full:** every page up to the first page's `total`, at most 2000 results
+  (`result_cap`); discovery `"listing"`. A failed page yields `listing_failed`
+  and an incomplete pass; the next full pass resumes at that page (in memory, so
+  a restart begins again). Fewer unique postings than `total` is
+  `count_mismatch`.
+- **Identity:** the posting id is the requisition suffix of the job path
+  (`R_1513765`, `R260008914-1`).
+- **Mapping:** `source.provider:"workday"`, `board:"<tenant>/<site>"`, `url` the
+  detail `externalUrl`, `apply_url` `<url>/apply` when `canApply`,
+  `requisition_id` `jobReqId`, locations from `location` and
+  `additionalLocations`, `work_mode` from `remoteType` when it says hybrid,
+  remote/telework or on-site, schedule from `timeType`, hours from an "Hours:"
+  line, `posted_on` `startDate`, `closes_on` the stated "Application Deadline"
+  else the day before `endDate`. Pay is not parsed.
+- **Posting URLs:** `run` accepts the public job URL with or without a locale
+  segment.
+
+### Avature adapter
+
+`type: "avature"` reads an Avature portal; options as for Workday, with
+`base_url` `https://<host>/en_XX/<portal>` because job pages are parsed by their
+English labels.
+
+- **Fast/Full:** `GET {base_url}/SearchJobs/?jobOffset=N`, 20 rows per page,
+  newest first; Full continues until a page adds nothing (100-page cap). The
+  portal's RSS feed does not page and its sitemaps are empty.
+- **Mapping:** `source.provider:"avature"`, `board:"<host>/<portal>"`, posting
+  and requisition id the "Job number" (must match the URL), `url` the canonical
+  link, `apply_url` the portal's `Login?...jobId=` link, one location from
+  "Location(s)" with province and country from the map query, plus work mode,
+  schedule, term and "Posting date" from the labelled fields.
+- **Posting URLs:** `run` accepts the job URL in any locale of the portal.
 
 ## Event contract
 
@@ -1054,7 +1100,8 @@ Checked-in `etc/config.yaml` targets the generic system paths
 `paths.spool_dir: "/var/lib/jobs-collector/spool"`, `delivery.mode: "nats"`,
 `delivery.nats.url: "nats://127.0.0.1:4222"`, `delivery.hook.cmd: []`,
 `health.addr: "127.0.0.1:8080"`, `notifications.channels: [{"type":"ntfy"}]` targeting
-`https://ntfy.sh/jobs-alert`, and two sources, `rbc` and `scotiabank`. The optional
+`https://ntfy.sh/jobs-alert`, and sources `rbc`, `scotiabank`, `td`, `bmo`,
+`cibc`, `desjardins` and `nbc`. The optional
 `filter` block is commented out so quick-start copies emit all postings; uncommenting it
 enables the Posting filter rules above. A generic standalone mapping example lives at
 `etc/filter.yaml`. The default delivery
@@ -1075,7 +1122,7 @@ just test ./internal/source ./internal/registry ./internal/daemon \
   -run 'TestPostingID|TestProviderScopedIDsAndEmitOnce|TestProviderBackfillIndependent' -v
 just test ./internal/config ./internal/daemon \
   -run 'TestLoadValid|TestLoadRejectsInvalid|TestLoadEnv|TestHealthEndpointLifecycle|TestHealthListenFailure' -v
-just test ./internal/event ./internal/rbc ./internal/scotiabank ./internal/state ./internal/deliver ./internal/natsdeliver ./internal/notify -v
+just test ./internal/event ./internal/rbc ./internal/scotiabank ./internal/workday ./internal/avature ./internal/state ./internal/deliver ./internal/natsdeliver ./internal/notify -v
 just notify-test --list
 just notify-test --type anomaly --url http://127.0.0.1:<capture-port>/topic
 ```

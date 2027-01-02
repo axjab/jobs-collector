@@ -687,6 +687,10 @@ func (r *runner) fullPass(ctx context.Context, sourceID string) error {
 }
 
 func (r *runner) fastPass(ctx context.Context, sourceID string) error {
+	// Until the baseline is recorded, everything on the first page looks new.
+	if !r.cfg.Polling.BackfillEmit && !r.providerMeta(sourceID).BackfillDone {
+		return nil
+	}
 	r.reloadFilter()
 	if r.outboxFull() {
 		r.noteOutboxBlocked()

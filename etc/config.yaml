@@ -74,3 +74,35 @@ sources:
     type: scotiabank
     options:
       base_url: "https://jobs.scotiabank.com"
+  # Workday sites: base_url is https://<tenant host>/<site>.
+  - id: td
+    type: workday
+    options:
+      base_url: "https://td.wd3.myworkdayjobs.com/TD_Bank_Careers"
+      company: TD
+      domain: td.com
+  - id: bmo
+    type: workday
+    options:
+      base_url: "https://bmo.wd3.myworkdayjobs.com/External"
+      company: BMO
+      domain: bmo.com
+  - id: cibc
+    type: workday
+    options:
+      base_url: "https://cibc.wd3.myworkdayjobs.com/search"
+      company: CIBC
+      domain: cibc.com
+  - id: desjardins
+    type: workday
+    options:
+      base_url: "https://desjardins.wd10.myworkdayjobs.com/Desjardins"
+      company: Desjardins
+      domain: desjardins.com
+  # Avature portal: base_url must name an English locale.
+  - id: nbc
+    type: avature
+    options:
+      base_url: "https://emplois.bnc.ca/en_CA/careers"
+      company: National Bank
+      domain: nbc.ca

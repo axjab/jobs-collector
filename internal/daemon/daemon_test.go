@@ -1305,16 +1305,11 @@ func TestConfigExampleValid(t *testing.T) {
 		t.Fatalf("unexpected example notification policy: cooldown=%d count_mismatch=%v",
 			cfg.Notifications.AnomalyCooldownSeconds, cfg.Notifications.CountMismatch)
 	}
-	if len(cfg.Sources) != 2 ||
-		cfg.Sources[0].ID != "rbc" || cfg.Sources[0].Type != "rbc" ||
-		cfg.Sources[1].ID != "scotiabank" || cfg.Sources[1].Type != "scotiabank" {
-		t.Fatalf("unexpected example config sources: %+v", cfg)
-	}
 	providers, err := registry.Build(cfg)
 	if err != nil {
 		t.Fatalf("registry.Build example config: %v", err)
 	}
-	for _, id := range []string{"rbc", "scotiabank"} {
+	for _, id := range []string{"rbc", "scotiabank", "td", "bmo", "cibc", "desjardins", "nbc"} {
 		if p, ok := providers[id]; !ok || p == nil {
 			t.Fatalf("example config missing %s provider: %+v", id, providers)
 		}
@@ -1757,4 +1752,24 @@ func rbcJobID(t *testing.T, baseURL, reqID string) string {
 		t.Fatal(err)
 	}
 	return "phenom:" + strings.ReplaceAll(u.Host, ":", "%3A") + ":" + reqID
+}
+
+type brokenFullProvider struct{ fakeProvider }
+
+func (f *brokenFullProvider) Full(context.Context) source.Result {
+	return source.Result{Discovery: "listing"}
+}
+
+// A source whose first full pass fails has no baseline yet; its newest page
+// must not be announced as new.
+func TestFastPassWaitsForBaseline(t *testing.T) {
+	clock := newFakeClock()
+	cfg := testConfig(t, "https://example.invalid")
+	cfg.Sources = fakeSources("alpha")
+	provider := &brokenFullProvider{fakeProvider{items: []source.Item{{ExternalID: "1", URL: "https://example.test/job/1", Title: "Analyst"}}}}
+	providers := map[string]source.Provider{"alpha": provider}
+	runProvidersCycle(t, cfg, providers, true, false, clock)
+	if got := len(spoolFiles(t, cfg)); got != 0 || provider.enrichCalls != 0 {
+		t.Fatalf("spool files = %d, enrich calls = %d, want 0", got, provider.enrichCalls)
+	}
 }

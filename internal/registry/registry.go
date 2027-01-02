@@ -3,10 +3,12 @@ package registry
 import (
 	"fmt"
 
+	"jobscollector/internal/avature"
 	"jobscollector/internal/config"
 	"jobscollector/internal/rbc"
 	"jobscollector/internal/scotiabank"
 	"jobscollector/internal/source"
+	"jobscollector/internal/workday"
 )
 
 // Build constructs every configured source provider from its adapter options.
@@ -28,6 +30,18 @@ func Build(cfg config.Config) (map[string]source.Provider, error) {
 			providers[sc.ID] = p
 		case "scotiabank":
 			p, err := scotiabank.NewProvider(sc.Options, httpSettings)
+			if err != nil {
+				return nil, fmt.Errorf("source %q: %w", sc.ID, err)
+			}
+			providers[sc.ID] = p
+		case "workday":
+			p, err := workday.NewProvider(sc.Options, httpSettings)
+			if err != nil {
+				return nil, fmt.Errorf("source %q: %w", sc.ID, err)
+			}
+			providers[sc.ID] = p
+		case "avature":
+			p, err := avature.NewProvider(sc.Options, httpSettings)
 			if err != nil {
 				return nil, fmt.Errorf("source %q: %w", sc.ID, err)
 			}

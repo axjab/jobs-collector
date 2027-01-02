@@ -262,6 +262,7 @@ var dayLayouts = []string{
 	"2006-01-02T15:04:05-0700",
 	"2006-01-02",
 	"Jan 2, 2006",
+	"02-Jan-2006",
 	"Mon Jan 02 15:04:05 MST 2006",
 }
 
@@ -305,6 +306,23 @@ var countryCodes = map[string]string{
 	"peru": "PE", "singapore": "SG", "spain": "ES", "switzerland": "CH",
 	"trinidad and tobago": "TT", "united kingdom": "GB",
 	"united states": "US", "united states of america": "US",
+	"can": "CA", "usa": "US",
+}
+
+var provinceCodes = map[string]string{
+	"alberta": "AB", "british columbia": "BC", "manitoba": "MB",
+	"new brunswick": "NB", "newfoundland and labrador": "NL",
+	"northwest territories": "NT", "nova scotia": "NS", "nunavut": "NU",
+	"ontario": "ON", "prince edward island": "PE", "quebec": "QC",
+	"québec": "QC", "saskatchewan": "SK", "yukon": "YT",
+}
+
+// Province returns the code of a Canadian province or territory name, else nil.
+func Province(s string) *string {
+	if code, ok := provinceCodes[strings.ToLower(strings.TrimSpace(s))]; ok {
+		return new(code)
+	}
+	return nil
 }
 
 // Country returns the ISO 3166-1 alpha-2 code for a code or a known English

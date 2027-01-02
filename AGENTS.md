@@ -60,6 +60,10 @@ explicit and never part of `just check`.
 - `internal/scotiabank/` — Scotiabank SuccessFactors adapter (`Options`,
   `Provider`), HTTP client with RSS streaming feed, search page and detail
   enrichment roles, and parsers/helpers.
+- `internal/workday/` — Workday adapter (TD, BMO, CIBC, Desjardins).
+- `internal/avature/` — Avature adapter (National Bank).
+- `internal/fetch/` — paced, retrying, cookie-keeping HTTP client for the
+  Workday and Avature adapters.
 - `internal/event/` — event envelope and job record (`docs/job.v1.schema.json`),
   `job.id`/`content_hash` sealing, date and code normalization, UUID helper.
 - `internal/htmltext/` — posting HTML to Markdown.

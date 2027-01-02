@@ -12,6 +12,12 @@ var (
 	tagRE    = regexp.MustCompile(`(?s)<(/?)([a-zA-Z][a-zA-Z0-9]*)[^>]*>|<[^>]*>`)
 )
 
+// Line strips tags and entities and collapses whitespace into one line.
+func Line(raw string) string {
+	s := tagRE.ReplaceAllString(hiddenRE.ReplaceAllString(raw, ""), " ")
+	return strings.Join(strings.Fields(html.UnescapeString(s)), " ")
+}
+
 // Markdown renders HTML as Markdown, keeping paragraphs, headings and lists.
 // Inline emphasis and links are dropped so that phrases stay searchable. It
 // returns nil when no text remains.

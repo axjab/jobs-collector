@@ -135,7 +135,8 @@ atomic event files and optionally invokes `delivery.hook.cmd`;
 `delivery.nats.*` fields to publish to a durable JetStream stream instead. Set
 `health.addr` (for example `127.0.0.1:8080`) to enable the opt-in `GET /health`
 heartbeat; leave it empty to disable it. Add more providers under `sources` with
-registered adapter types; `type` selects the adapter (`rbc`, `scotiabank`).
+registered adapter types; `type` selects the adapter (`rbc`, `scotiabank`,
+`workday`, `avature`).
 Scotiabank configuration is shown in `etc/config.yaml`; adapter contracts
 are in `docs/SPEC.md`. Notifications default to `type:"ntfy"` at
 `https://ntfy.sh/jobs-alert`; override `notifications.channels[].url` or set
