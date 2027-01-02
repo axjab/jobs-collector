@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"jobscollector/internal/source"
 )
@@ -26,6 +27,12 @@ const (
 )
 
 const legacySinkHook = "hook"
+
+const (
+	stateFileName  = "state.json"
+	lockAttempts   = 3
+	lockRetryDelay = 50 * time.Millisecond
+)
 
 // State is the version 4 persistent state file.
 type State struct {
@@ -102,74 +109,91 @@ func Open(stateDir string) (*Store, error) {
 	if err := os.MkdirAll(stateDir, 0750); err != nil {
 		return nil, fmt.Errorf("state: create state_dir: %w", err)
 	}
-	lockPath := filepath.Join(stateDir, "lock")
+	lockPath := filepath.Join(stateDir, lockFileName)
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0640)
 	if err != nil {
 		return nil, fmt.Errorf("state: open lock: %w", err)
 	}
-	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockExclusive(lockFile); err != nil {
 		lockFile.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, fmt.Errorf("state: lock held on %s", lockPath)
 		}
 		return nil, fmt.Errorf("state: flock: %w", err)
 	}
-	release := func() {
+	st, _, err := Load(stateDir)
+	if err != nil {
 		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
 		_ = lockFile.Close()
+		return nil, err
 	}
+	return &Store{stateDir: stateDir, statePath: filepath.Join(stateDir, stateFileName), lockFile: lockFile, state: st}, nil
+}
 
-	statePath := filepath.Join(stateDir, "state.json")
+// lockExclusive takes the exclusive flock without blocking. It retries briefly
+// because an InspectLock probe holds a shared lock for an instant.
+func lockExclusive(f *os.File) error {
+	var err error
+	for attempt := range lockAttempts {
+		if attempt > 0 {
+			time.Sleep(lockRetryDelay)
+		}
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+	}
+	return err
+}
+
+// Load reads {stateDir}/state.json without locking or writing, applying the
+// same migration and validation as Open. A missing file yields fresh state with
+// exists false. Reading without the lock is safe because Save renames
+// atomically.
+func Load(stateDir string) (st *State, exists bool, err error) {
+	statePath := filepath.Join(stateDir, stateFileName)
 	data, err := os.ReadFile(statePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &Store{stateDir: stateDir, statePath: statePath, lockFile: lockFile, state: freshState()}, nil
+			return freshState(), false, nil
 		}
-		release()
-		return nil, fmt.Errorf("state: read state.json: %w", err)
+		return nil, false, fmt.Errorf("state: read state.json: %w", err)
 	}
 
 	var head struct {
 		Version int `json:"version"`
 	}
 	if err := json.Unmarshal(data, &head); err != nil {
-		release()
-		return nil, fmt.Errorf("state: parse state.json: %w", err)
+		return nil, false, fmt.Errorf("state: parse state.json: %w", err)
 	}
 
-	var st *State
 	switch head.Version {
 	case 4:
 		st = &State{}
 		if err := decodeStrict(data, st); err != nil {
-			release()
-			return nil, err
+			return nil, false, err
 		}
 	case 3:
 		st = &State{}
 		if err := decodeStrict(data, st); err != nil {
-			release()
-			return nil, err
+			return nil, false, err
 		}
 		migrateV3(st)
 	case 2:
 		var old stateV2
 		if err := decodeStrict(data, &old); err != nil {
-			release()
-			return nil, err
+			return nil, false, err
 		}
 		st = migrateV2(old)
 	default:
-		release()
-		return nil, fmt.Errorf("state: unsupported state version %d", head.Version)
+		return nil, false, fmt.Errorf("state: unsupported state version %d", head.Version)
 	}
 
 	normalizeState(st)
 	if err := validateState(st); err != nil {
-		release()
-		return nil, err
+		return nil, false, err
 	}
-	return &Store{stateDir: stateDir, statePath: statePath, lockFile: lockFile, state: st}, nil
+	return st, true, nil
 }
 
 type stateV2 struct {
@@ -369,11 +393,12 @@ func (s *Store) Save() error {
 	return nil
 }
 
-// Close releases the lock and closes the lock file.
+// Close clears the lock owner record, releases the lock and closes the file.
 func (s *Store) Close() {
 	if s == nil || s.lockFile == nil {
 		return
 	}
+	_ = s.lockFile.Truncate(0)
 	_ = syscall.Flock(int(s.lockFile.Fd()), syscall.LOCK_UN)
 	_ = s.lockFile.Close()
 	s.lockFile = nil
