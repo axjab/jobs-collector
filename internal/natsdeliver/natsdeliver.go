@@ -102,6 +102,43 @@ func (p *Publisher) EnsureStream(ctx context.Context) error {
 	return p.ensureStreamLocked(streamCtx)
 }
 
+// CheckStream reports whether the configured stream exists, without creating or
+// modifying it. An existing stream with an incompatible subject filter returns
+// true and an error.
+func (p *Publisher) CheckStream(ctx context.Context) (bool, error) {
+	if p == nil {
+		return false, errors.New("natsdeliver: nil publisher")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := validateOptions(p.opts); err != nil {
+		return false, err
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false, errors.New("natsdeliver: publisher is closed")
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := p.ensureConnectedLocked(ctx); err != nil {
+		return false, err
+	}
+	streamCtx, cancel := context.WithTimeout(ctx, p.publishTimeout())
+	defer cancel()
+	info, err := p.js.StreamInfo(p.opts.Stream, nats.Context(streamCtx))
+	if errors.Is(err, nats.ErrStreamNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, wrapSanitized(fmt.Sprintf("natsdeliver: inspect stream %q", p.opts.Stream), err, p.opts.URL)
+	}
+	return true, checkStreamSubjects(info, p.opts.SubjectPrefix)
+}
+
 // Publish sends payload to subject as a JetStream message with the standard
 // JSON content type and msgID for publisher-retry deduplication within the
 // stream's duplicate window, waiting for the PubAck confirming stream storage.
