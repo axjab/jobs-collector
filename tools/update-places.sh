@@ -8,8 +8,9 @@ readonly ROOT_DIR
 readonly OUT_DIR="$ROOT_DIR/internal/proximity"
 readonly DUMP_URL=https://download.geonames.org/export/dump/CA.zip
 readonly POSTAL_URL=https://download.geonames.org/export/zip/CA.zip
-readonly WORLD_URL=https://download.geonames.org/export/dump/cities5000.zip
+readonly WORLD_URL=https://download.geonames.org/export/dump/cities500.zip
 readonly COUNTRY_URL=https://download.geonames.org/export/dump/countryInfo.txt
+readonly ADMIN_URL=https://download.geonames.org/export/dump/admin1CodesASCII.txt
 
 main() {
     work=$(mktemp -d "$OUT_DIR/.update.XXXXXX")
@@ -19,18 +20,20 @@ main() {
     curl -fsSL -o "$work/postal.zip" "$POSTAL_URL"
     curl -fsSL -o "$work/world.zip" "$WORLD_URL"
     curl -fsSL -o "$work/countryInfo.txt" "$COUNTRY_URL"
+    curl -fsSL -o "$work/admin1.txt" "$ADMIN_URL"
 
     unzip -p "$work/dump.zip" CA.txt | places >"$work/places.tsv"
     unzip -p "$work/postal.zip" CA.txt | postal >"$work/postal.tsv"
-    unzip -p "$work/world.zip" cities5000.txt >"$work/cities.txt"
+    unzip -p "$work/world.zip" cities500.txt >"$work/cities.txt"
     {
         world "$work/cities.txt"
         aliases "$work/cities.txt"
     } >"$work/world.tsv"
     countries <"$work/countryInfo.txt" >"$work/countries.tsv"
+    states <"$work/admin1.txt" >"$work/states.tsv"
 
     local name
-    local names=(places.tsv postal.tsv world.tsv countries.tsv)
+    local names=(places.tsv postal.tsv world.tsv countries.tsv states.tsv)
     for name in "${names[@]}"; do
         if [[ ! -s $work/$name ]]; then
             echo "empty result: $name" >&2
@@ -94,10 +97,14 @@ aliases() {
         cut -f2-
 }
 
-# countries writes code, name. Georgia is left out: in a location text it far
-# more often means the US state.
+# countries writes code, name.
 countries() {
-    awk -F '\t' -v OFS='\t' '!/^#/ && $1 != "GE" { print $1, $5 }'
+    awk -F '\t' -v OFS='\t' '!/^#/ { print $1, $5 }'
+}
+
+# states writes the code and name of each US state.
+states() {
+    awk -F '\t' -v OFS='\t' 'sub(/^US\./, "", $1) { print $1, $2 }'
 }
 
 main "$@"

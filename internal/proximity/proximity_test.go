@@ -20,10 +20,7 @@ func job(locs ...event.Location) event.Job {
 }
 
 func TestAssess(t *testing.T) {
-	home, err := ParseHome("Ottawa, ON")
-	if err != nil {
-		t.Fatal(err)
-	}
+	home := mustHome(t, 45.4112, -75.6981, "CA", "ON")
 	on := func(city string) event.Job { return job(loc(city, "ON", "CA")) }
 	with := func(j event.Job, mode, description string) event.Job {
 		j.WorkMode, j.Description = event.Text(mode), event.Text(description)
@@ -95,15 +92,60 @@ func value(km *float64) any {
 	return *km
 }
 
+func mustHome(t *testing.T, lat, lon float64, country, region string) *Home {
+	t.Helper()
+	h, err := NewHome(Settings{Lat: &lat, Lon: &lon, Country: country, Region: region})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestAssessAbroad(t *testing.T) {
+	boston := mustHome(t, 42.3584, -71.0598, "US", "MA")
+	anyState := mustHome(t, 42.3584, -71.0598, "US", "")
+	paris := mustHome(t, 48.8534, 2.3488, "FR", "")
+	vermont := mustHome(t, 44.4653, -72.6846, "US", "VT")
+	remoteIn := func(country string) event.Job {
+		j := job(loc("Somewhere", "", country))
+		j.Title = "Remote Analyst"
+		return j
+	}
+	portland := event.Location{Text: "Portland, Maine, United States of America", City: new("Portland"), Country: new("US")}
+	for name, tc := range map[string]struct {
+		home  *Home
+		job   event.Job
+		km    float64
+		local bool
+	}{
+		"same state":             {boston, job(loc("Cambridge", "MA", "US")), 4.8, true},
+		"across the state line":  {boston, job(loc("Nashua", "NH", "US")), 57, false},
+		"no region limit":        {anyState, job(loc("Nashua", "NH", "US")), 57, true},
+		"state by name":          {boston, job(portland), 160, false},
+		"state code, no country": {boston, job(loc("Cambridge", "MA", "")), 4.8, true},
+		"remote at home":         {boston, remoteIn("US"), 0, true},
+		"another country":        {paris, job(loc("London", "", "GB")), 344, false},
+		"same country":           {paris, job(loc("Versailles", "", "FR")), 17, true},
+		"remote in France":       {paris, remoteIn("FR"), 0, true},
+		"small town":             {vermont, job(loc("Bethel", "VT", "US")), 70, true},
+		"canadian job, us home":  {boston, job(loc("Toronto", "ON", "CA")), 690, false},
+	} {
+		_, km, local := tc.home.Assess(tc.job)
+		if km == nil || math.Abs(*km-tc.km) > max(1, tc.km*0.02) || local != tc.local {
+			t.Errorf("%s: distance_km = %v local = %v, want %v %v", name, value(km), local, tc.km, tc.local)
+		}
+	}
+	if got, want := paris.Outside(), "outside France and not remote in France"; got != want {
+		t.Errorf("Outside = %q, want %q", got, want)
+	}
+}
+
 func TestAssessWithoutHome(t *testing.T) {
 	var home *Home
-	if remote, km, _ := home.Assess(job(loc("Ottawa", "ON", "CA"))); remote != nil || km != nil {
-		t.Fatalf("on-site = %v, %v; want nil, nil", remote, value(km))
-	}
-	remoteJob := job(loc("Ottawa", "ON", "CA"))
-	remoteJob.Title = "Remote Analyst"
-	if remote, km, local := home.Assess(remoteJob); remote == nil || km == nil || *km != 0 || !local {
-		t.Fatalf("remote = %v, %v; want possible, 0", remote, value(km))
+	j := job(loc("Ottawa", "ON", "CA"))
+	j.Title = "Remote Analyst"
+	if remote, km, local := home.Assess(j); remote == nil || km != nil || local {
+		t.Fatalf("= %v, %v, %v; want possible, nil, false", remote, value(km), local)
 	}
 }
 
@@ -120,18 +162,30 @@ func TestRemoteWording(t *testing.T) {
 	}
 }
 
-func TestParseHome(t *testing.T) {
-	if h, err := ParseHome(""); h != nil || err != nil {
+func TestNewHome(t *testing.T) {
+	if h, err := NewHome(Settings{}); h != nil || err != nil {
 		t.Fatalf("empty = %v, %v", h, err)
 	}
-	if h, err := ParseHome("Ottawa, ON"); h == nil || err != nil {
-		t.Fatalf("Ottawa, ON = %v, %v", h, err)
+	at := func(lat, lon float64, country, region string) Settings {
+		return Settings{Lat: &lat, Lon: &lon, Country: country, Region: region}
 	}
-	for _, s := range []string{"Ottawa", "Atlantis, ON", "Ottawa, on"} {
-		_, err := ParseHome(s)
-		want := `home "` + s + `" is not a known Canadian place; use "City, PROVINCE", such as "Ottawa, ON"`
-		if err == nil || err.Error() != want {
-			t.Errorf("ParseHome(%q) error = %v, want %s", s, err, want)
+	const missing = "home: lat, lon and country are required"
+	const outOfRange = "home: lat must be between -90 and 90 and lon between -180 and 180"
+	for name, tc := range map[string]struct {
+		s    Settings
+		want string
+	}{
+		"no country":    {at(1, 2, "", ""), missing},
+		"no lat":        {Settings{Lon: new(1.0), Country: "CA"}, missing},
+		"region only":   {Settings{Region: "ON"}, missing},
+		"lat range":     {at(91, 0, "CA", ""), outOfRange},
+		"nan":           {at(math.NaN(), 0, "CA", ""), outOfRange},
+		"country":       {at(1, 2, "UK", ""), `home: country "UK" is not an ISO 3166-1 alpha-2 code, such as CA or US`},
+		"wrong region":  {at(1, 2, "US", "ON"), `home: region "ON" is not a province or state code of US`},
+		"region abroad": {at(1, 2, "FR", "ON"), "home: region is only supported for CA and US"},
+	} {
+		if _, err := NewHome(tc.s); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: error = %v, want %s", name, err, tc.want)
 		}
 	}
 }

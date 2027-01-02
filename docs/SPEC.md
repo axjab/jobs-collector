@@ -327,8 +327,10 @@ exactly one matcher:
 - `work_mode` requires `one_of`: a non-empty list of exact lowercase
   `onsite`, `hybrid`, or `remote` values.
 - `distance` requires only `within`, a whole number of kilometres of at least 1,
-  and needs the top-level `home` setting: `"City, PROVINCE"`, such as
-  `"Ottawa, ON"`, naming a known Canadian place (`JOBS_COLLECTOR_HOME`).
+  and needs the top-level `home` mapping: `lat` and `lon` in decimal degrees and
+  `country`, an ISO 3166-1 alpha-2 code, are required; `region`, a province or
+  state code accepted for `CA` and `US` only, is optional. Each key has an
+  override such as `JOBS_COLLECTOR_HOME_LAT`.
 
 Unknown keys, unknown fields, both or neither matcher for a condition, empty
 token lists, and unsupported `work_mode` values are rejected with errors naming
@@ -608,13 +610,14 @@ newline:
   when the title, a location text or the description mentions remote work, else
   `null`.
 - `distance_km` is the straight-line distance from `home`, rounded to 0.1 km.
-  It is 0 for a remote posting with a location in Canada. Otherwise it is the
-  distance to the nearest location in the home province or, without one, to the
-  nearest location anywhere. It is `null` without `home` (except that 0) or
-  when no location can be placed.
+  A posting is local when it is remote with a location in `home.country`, or
+  located in `home.region` (anywhere in `home.country` without one). A local
+  remote posting is at 0; otherwise the distance is to the nearest local
+  location or, without one, to the nearest location anywhere. It is `null`
+  without `home` or when no location can be placed.
 - Places come from embedded GeoNames lists: Canadian towns and postal prefixes,
-  and places of more than 5,000 people elsewhere. A location outside Canada
-  needs a country, as a code or as the name its text ends with.
+  and places of more than 500 people elsewhere. A location needs a country, as
+  a code, a region, or a country, province or state name its text ends with.
 
 `job` is defined by `docs/job.v1.schema.json`, a pinned copy (examples removed)
 of the shared job model. The schema is authoritative for fields and types. Two
@@ -691,8 +694,8 @@ Evaluation order is include matching followed by exclusion checking:
   wording requires an explicit `description_text` filter, which is noisy because
   it matches untrusted body text.
 - `distance` matches when `distance_km` is at most `within` and the posting is
-  remote in Canada or located in the home province. A posting elsewhere never
-  matches, however short its distance.
+  local (see Event contract). Any other posting never matches, however short its
+  distance.
 - Exclusions over broad text are durable: excluding title `manager` suppresses
   `Manager & Analyst`, and excluding description `remote` suppresses wording
   such as "this is not remote".

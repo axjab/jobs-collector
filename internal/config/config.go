@@ -123,7 +123,7 @@ type HealthConfig struct {
 // fields are rejected.
 type Config struct {
 	Paths                PathsConfig         `json:"paths"`
-	Home                 string              `json:"home"`
+	Home                 proximity.Settings  `json:"home"`
 	Polling              PollingConfig       `json:"polling"`
 	HTTP                 HTTPConfig          `json:"http"`
 	Delivery             DeliveryConfig      `json:"delivery"`
@@ -421,10 +421,10 @@ func (cfg Config) Validate() error {
 	if err := cfg.Filter.validate(); err != nil {
 		return err
 	}
-	if _, err := proximity.ParseHome(cfg.Home); err != nil {
+	if _, err := proximity.NewHome(cfg.Home); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	if cfg.Home == "" && cfg.Filter.UsesDistance() {
+	if cfg.Home == (proximity.Settings{}) && cfg.Filter.UsesDistance() {
 		return errors.New(`config: filter field "distance" requires home`)
 	}
 	if len(cfg.Sources) == 0 {

@@ -9,6 +9,7 @@ import (
 	"jobscollector/internal/config"
 	"jobscollector/internal/event"
 	"jobscollector/internal/filter"
+	"jobscollector/internal/proximity"
 )
 
 // errDistanceWithoutHome rejects a distance filter when no home is configured.
@@ -34,7 +35,7 @@ type filterReloadResult struct {
 // is loaded and validated at startup; the initial matcher also covers direct
 // runner construction without config.Load.
 func newRunnerFilter(cfg config.Config) (*filterReloader, config.FilterConfig, error) {
-	hasHome := cfg.Home != ""
+	hasHome := cfg.Home != (proximity.Settings{})
 	if cfg.FilterFile != "" {
 		before, _ := os.Stat(cfg.FilterFile)
 		loaded, err := config.LoadFilterFile(cfg.FilterFile)

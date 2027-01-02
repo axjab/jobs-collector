@@ -9,6 +9,7 @@ import (
 
 	"jobscollector/internal/config"
 	"jobscollector/internal/event"
+	"jobscollector/internal/proximity"
 	"jobscollector/internal/source"
 	"jobscollector/internal/state"
 )
@@ -32,7 +33,7 @@ func TestDistanceFilterEmitsNearbyPosting(t *testing.T) {
 	cfg := testConfig(t, "https://example.invalid")
 	cfg.Sources = fakeSources("alpha")
 	cfg.Polling.BackfillEmit = true
-	cfg.Home = "Ottawa, ON"
+	cfg.Home = proximity.Settings{Lat: new(45.4112), Lon: new(-75.6981), Country: "CA", Region: "ON"}
 	cfg.Filter = config.FilterConfig{Include: []config.FilterCondition{{Field: config.FilterFieldDistance, Within: new(100)}}}
 	seedState(t, cfg, nil)
 

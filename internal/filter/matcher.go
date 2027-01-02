@@ -43,8 +43,9 @@ type ConditionResult struct {
 // Distance is a posting's distance from home. Only a local posting, one remote
 // in Canada or located in the home province, can match a distance condition.
 type Distance struct {
-	KM    *float64 // nil when unknown
-	Local bool
+	KM      *float64 // nil when unknown
+	Local   bool
+	Outside string // why a posting is not local, such as "outside ON and not remote in Canada"
 }
 
 // Explanation is the wire-safe result of evaluating every configured include
@@ -206,7 +207,7 @@ func (c compiledCondition) compare(d Distance) string {
 	}
 	s := formatKM(c.within) + op + formatKM(*d.KM) + " km"
 	if !d.Local {
-		s += "; not in the home province or remote in Canada"
+		s += "; " + d.Outside
 	}
 	return s
 }

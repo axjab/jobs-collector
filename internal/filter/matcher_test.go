@@ -485,18 +485,19 @@ func TestMatchesDistance(t *testing.T) {
 	m := New(config.FilterConfig{
 		Include: []config.FilterCondition{{Field: config.FilterFieldDistance, Within: new(600)}},
 	})
-	const away = "; not in the home province or remote in Canada"
+	const outside = "outside ON and not remote in Canada"
+	const away = "; " + outside
 	for name, tc := range map[string]struct {
 		d      Distance
 		want   bool
 		detail string
 	}{
 		"unknown":   {Distance{Local: true}, false, "distance unknown"},
-		"zero":      {Distance{new(0.0), true}, true, "600 >= 0 km"},
-		"limit":     {Distance{new(600.0), true}, true, "600 >= 600 km"},
-		"beyond":    {Distance{new(600.1), true}, false, "600 < 600.1 km"},
-		"far away":  {Distance{new(14633.0), false}, false, "600 < 14633 km" + away},
-		"not local": {Distance{new(2.1), false}, false, "600 >= 2.1 km" + away},
+		"zero":      {Distance{new(0.0), true, outside}, true, "600 >= 0 km"},
+		"limit":     {Distance{new(600.0), true, outside}, true, "600 >= 600 km"},
+		"beyond":    {Distance{new(600.1), true, outside}, false, "600 < 600.1 km"},
+		"far away":  {Distance{new(14633.0), false, outside}, false, "600 < 14633 km" + away},
+		"not local": {Distance{new(2.1), false, outside}, false, "600 >= 2.1 km" + away},
 	} {
 		if got := m.Matches(event.Job{}, tc.d); got != tc.want {
 			t.Errorf("%s: Matches = %v, want %v", name, got, tc.want)

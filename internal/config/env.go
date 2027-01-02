@@ -143,6 +143,16 @@ func setEnvField(field reflect.Value, val *envValue) error {
 		}
 		field.Set(out)
 		return nil
+	case reflect.Pointer:
+		if field.Type().Elem().Kind() != reflect.Float64 {
+			return fmt.Errorf("config: %s cannot override field type %s", val.name, field.Type())
+		}
+		n, err := strconv.ParseFloat(val.raw, 64)
+		if err != nil {
+			return fmt.Errorf("config: %s must be a number", val.name)
+		}
+		field.Set(reflect.ValueOf(&n))
+		return nil
 	default:
 		return fmt.Errorf("config: %s cannot override field type %s", val.name, field.Type())
 	}

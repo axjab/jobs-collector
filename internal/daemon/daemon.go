@@ -91,7 +91,7 @@ func runWithProvidersSinkTarget(ctx context.Context, cfg config.Config, provider
 	if err != nil {
 		return err
 	}
-	home, err := proximity.ParseHome(cfg.Home)
+	home, err := proximity.NewHome(cfg.Home)
 	if err != nil {
 		return fmt.Errorf("daemon: %w", err)
 	}
@@ -819,7 +819,7 @@ func (r *runner) emitNew(ctx context.Context, sourceID string, p source.Provider
 
 	nowStr := formatTime(now)
 	remote, distanceKM, local := r.home.Assess(posting)
-	distance := filter.Distance{KM: distanceKM, Local: local}
+	distance := filter.Distance{KM: distanceKM, Local: local, Outside: r.home.Outside()}
 	allowed := false
 	if r.explainFilter {
 		explanation := r.filter.Explain(posting, distance)
