@@ -163,7 +163,15 @@ func runBackgroundChild(resolved configPathResolution, fdValue string, stderr io
 	defer log.Close()
 
 	return runDaemonFunc(cfg, log, func(ctx context.Context, out io.Writer) error {
-		err := daemon.Run(ctx, cfg, daemon.RunOptions{LogPath: logPath, Ready: func() { report("ready\n") }}, out)
+		ready := func() {
+			// A stop during startup cancels ctx, and Run still gets this far.
+			if ctx.Err() != nil {
+				report("error: stopped before startup finished\n")
+				return
+			}
+			report("ready\n")
+		}
+		err := daemon.Run(ctx, cfg, daemon.RunOptions{LogPath: logPath, Ready: ready}, out)
 		if err != nil {
 			report("error: " + err.Error() + "\n")
 		}

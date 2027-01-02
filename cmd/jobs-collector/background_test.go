@@ -142,6 +142,50 @@ func TestBackgroundStartFailureIsReported(t *testing.T) {
 	}
 }
 
+// A stop that arrives while startup is still connecting must not let -d report
+// a daemon that is about to exit.
+func TestBackgroundStopDuringStartup(t *testing.T) {
+	t.Setenv("JOBS_COLLECTOR_TEST_MAIN", "1")
+	// A NATS server that accepts and stays silent holds the child in startup.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	config := writeBackgroundConfig(t, dir, "127.0.0.1:0")
+	data, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Replace(string(data), `"mode": "spool"`, `"mode": "nats"`, 1)
+	content = strings.Replace(content, `"url": ""`, `"url": "nats://`+listener.Addr().String()+`"`, 1)
+	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	stopped := make(chan string, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			stopped <- err.Error()
+			return
+		}
+		defer conn.Close()
+		_, stdout, stderr := runCLI("stop", "--config", config)
+		stopped <- stdout + stderr
+	}()
+	t.Cleanup(func() { runCLI("stop", "--config", config) })
+	t.Cleanup(func() { _ = listener.Close() })
+
+	code, stdout, stderr := runCLI("-d", "--config", config)
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "stopped before startup finished") {
+		t.Fatalf("-d = %d, %q %q", code, stdout, stderr)
+	}
+	if out := <-stopped; !strings.Contains(out, "stopped (pid ") {
+		t.Fatalf("stop = %q", out)
+	}
+}
+
 func TestLogsWithoutBackgroundLog(t *testing.T) {
 	config := writeCLIConfig(t, t.TempDir())
 	code, _, stderr := runCLI("logs", "--config", config)
