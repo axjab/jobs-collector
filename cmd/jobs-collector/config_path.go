@@ -26,6 +26,15 @@ type configPathResolution struct {
 	Source string
 }
 
+// configArg is the --config argument to append to commands suggested to the
+// user, empty when the config is found without it.
+func configArg(resolved configPathResolution) string {
+	if resolved.Source != "--config" {
+		return ""
+	}
+	return " --config " + resolved.Path
+}
+
 type configCandidate struct {
 	path   string
 	source string

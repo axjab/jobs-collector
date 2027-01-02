@@ -32,6 +32,9 @@ type cliOptions struct {
 	fresh          bool
 	once           bool
 	full           bool
+	background     bool
+	json           bool
+	follow         bool
 	shortHelp      bool
 	longHelp       bool
 }
@@ -54,7 +57,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	command := ""
 	rest := args
 	switch args[0] {
-	case "run", "validate":
+	case "run", "validate", "stop", "logs":
 		command = args[0]
 		rest = args[1:]
 	}
@@ -70,6 +73,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if opts.shortHelp {
 		printShortUsage(stdout)
 		return 0
+	}
+	if code := checkCommandFlags(command, fs, opts, stderr); code != 0 {
+		return code
 	}
 	switch command {
 	case "run":
@@ -105,7 +111,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "jobs-collector: unexpected argument %q\n", fs.Arg(0))
 			return 2
 		}
-		if command == "validate" && (opts.once || opts.full) {
+		if command != "" && (opts.once || opts.full) {
 			fmt.Fprintln(stderr, "jobs-collector: --once and --full are only valid with run")
 			return 2
 		}
@@ -124,12 +130,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch command {
 	case "validate":
 		return validateConfig(resolved, stdout, stderr)
+	case "stop":
+		return runStop(resolved, stdout, stderr)
+	case "logs":
+		return runLogs(resolved, opts.follow, stdout, stderr)
 	case "run":
 		if fs.NArg() == 1 {
 			return runTargetResolvedConfig(resolved, opts.sourceID, fs.Arg(0), opts.fresh, stderr)
 		}
 	}
+	if opts.background {
+		return startBackground(resolved, stdout, stderr)
+	}
 	return runResolvedConfig(resolved, opts.once, opts.full, stderr)
+}
+
+// checkCommandFlags rejects -d, --json and -f where they do not apply.
+func checkCommandFlags(command string, fs *flag.FlagSet, opts cliOptions, stderr io.Writer) int {
+	var message string
+	switch {
+	case opts.background && command != "" && command != "run":
+		message = "-d is only valid when starting the daemon"
+	case opts.background && (opts.once || opts.full):
+		message = "-d cannot be used with --once or --full"
+	case opts.background && command == "run" && fs.NArg() > 0:
+		return targetedRunUsageError(stderr, "-d cannot be used with a posting URL")
+	case opts.json && command != "doctor":
+		message = "--json is only valid with doctor"
+	case opts.follow && command != "logs":
+		message = "-f is only valid with logs"
+	default:
+		return 0
+	}
+	fmt.Fprintf(stderr, "jobs-collector: %s\n", message)
+	return 2
 }
 
 func parseCLIFlags(args []string, stderr io.Writer) (*flag.FlagSet, cliOptions, int) {
@@ -141,6 +175,9 @@ func parseCLIFlags(args []string, stderr io.Writer) (*flag.FlagSet, cliOptions, 
 	fs.BoolVar(&opts.fresh, "fresh", false, "isolated temporary state/spool for a targeted posting URL")
 	fs.BoolVar(&opts.once, "once", false, "run a single cycle and exit")
 	fs.BoolVar(&opts.full, "full", false, "force the full pass first (only with --once)")
+	fs.BoolVar(&opts.background, "d", false, "run the daemon in the background")
+	fs.BoolVar(&opts.json, "json", false, "print the doctor report as JSON")
+	fs.BoolVar(&opts.follow, "f", false, "follow the background log")
 	fs.BoolVar(&opts.shortHelp, "h", false, "print short usage and exit")
 	fs.BoolVar(&opts.longHelp, "help", false, "print long manual-style help and exit")
 	fs.Usage = func() {
@@ -168,6 +205,11 @@ func validateConfig(resolved configPathResolution, stdout, stderr io.Writer) int
 }
 
 func runResolvedConfig(resolved configPathResolution, once, full bool, stderr io.Writer) int {
+	if !once && !full {
+		if fd, ok := os.LookupEnv(readyFDEnv); ok {
+			return runBackgroundChild(resolved, fd, stderr)
+		}
+	}
 	cfg, err := config.Load(resolved.Path)
 	if err != nil {
 		output := termui.NewOutput(stderr)
